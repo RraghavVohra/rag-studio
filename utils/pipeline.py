@@ -32,8 +32,9 @@ from utils.vector_store import VectorStore
 
 class ChunkingConfig(BaseModel):
     strategy: Literal["page-wise", "character-wise", "recursive", "semantic"] = "page-wise"   # only these values are allowed
-    chunk_size: int = Field(200, ge=50, le=5000)                     # ge = "greater or equal", le = "less or equal"
-    overlap: int = Field(50, ge=0)
+    # Step 3b: sizes are TOKENS of the selected embedding model (was characters). 100/30 ~ the old 500/150 chars.
+    chunk_size: int = Field(100, ge=20, le=8191)                     # ge = "greater or equal", le = "less or equal"
+    overlap: int = Field(30, ge=0)
     breakpoint_percentile: int = Field(90, ge=50, le=99)             # semantic only: cut at the top 10% topic jumps
 
 
@@ -91,6 +92,24 @@ class PipelineConfig(BaseModel):
 # Chunking PDFs according to the config
 # ---------------------------------------------------------------------------
 
+def fit_chunk_size(chunking: ChunkingConfig, embedder) -> ChunkingConfig:
+    """
+    Step 3b: character/recursive sizes are TOKENS of the selected embedding model.
+    The model also reads a few tokens of its own (2 start/end markers, + "passage: " for E5) -> "overhead".
+    So the biggest useful size = max_tokens - overhead (MiniLM: 256 - 2 = 254). Bigger -> lowered, never cut off.
+    Returns the settings ACTUALLY USED (the sidebar shows these, not what was typed).
+    """
+    if chunking.strategy not in ("character-wise", "recursive"):
+        return chunking
+    limit = embedder.max_tokens - embedder.count_tokens("")
+    if chunking.chunk_size <= limit:
+        return chunking
+    overlap = round(chunking.overlap * limit / chunking.chunk_size)   # keep the same overlap ratio
+    print(f"[chunking] size {chunking.chunk_size} > what {embedder.model_name} reads "
+          f"-> using {limit} tokens, overlap {overlap}")
+    return chunking.model_copy(update={"chunk_size": limit, "overlap": overlap})
+
+
 def split_pages(pages: list[Chunk], chunking: ChunkingConfig, embedder) -> list[Chunk]:
     """Turn page chunks into the chunks of the chosen strategy."""
     if chunking.strategy == "page-wise":
@@ -99,12 +118,22 @@ def split_pages(pages: list[Chunk], chunking: ChunkingConfig, embedder) -> list[
     if chunking.strategy == "semantic":   # works across all pages at once (see utils/chunking.py)
         return semantic_chunking(pages, embedder, chunking.breakpoint_percentile)
 
+    chunking = fit_chunk_size(chunking, embedder)   # already done by RAGPipeline; here for direct callers (demos)
+    size, overlap = chunking.chunk_size, chunking.overlap
+    overhead = embedder.count_tokens("")
+
     # Character-wise / recursive: split EACH PAGE separately, so every small
     # piece still knows which page it came from (needed for "(page 5)" citations).
-    splitter = character_chunking if chunking.strategy == "character-wise" else recursive_chunking
+    if chunking.strategy == "character-wise":
+        def splitter(text):
+            return character_chunking(text, size, overlap, token_offsets=embedder.token_offsets)
+    else:
+        def splitter(text):
+            return recursive_chunking(text, size, overlap,
+                                      length_function=lambda t: embedder.count_tokens(t) - overhead)
     chunks = []
     for page in pages:
-        for piece in splitter(page.text, chunking.chunk_size, chunking.overlap):
+        for piece in splitter(page.text):
             piece.metadata.update(page=page.metadata["page"], source=page.metadata["source"])
             chunks.append(piece)
     return chunks
@@ -183,6 +212,8 @@ class RAGPipeline:
 
         # Create every component from the config - these are the classes we wrote earlier
         self.embedder = make_embedder(config.embedding.model)
+        # Size too big for this model -> lowered here, so self.config shows what is REALLY used
+        self.config = config.model_copy(update={"chunking": fit_chunk_size(config.chunking, self.embedder)})
         self.store = VectorStore(f"pipeline_{self.id}")   # own collection: documents of different pipelines never mix
         self.retriever = Retriever(self.embedder, self.store, top_k=config.retrieval.top_k)
         self.reranker = (

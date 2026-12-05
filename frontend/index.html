@@ -71,9 +71,11 @@
                 <label title="Splits at paragraphs, then lines, sentences, words"><input type="radio" name="chunking" value="recursive"><span>Recursive</span></label>
                 <label title="Splits where the topic changes (uses the embedding model)"><input type="radio" name="chunking" value="semantic"><span>Semantic</span></label>
               </div>
+              <!-- Sizes are TOKENS of the selected embedding model (step 3b). 100/30 tokens ~ the old 500/150 characters -->
               <div class="inline-fields" id="charSettings" hidden>
-                <label>Size <input type="number" id="chunkSize" name="chunk_size" min="100" max="2000" step="50" value="500"></label>
-                <label>Overlap <input type="number" id="overlap" name="overlap" min="0" max="500" step="10" value="150"></label>
+                <label title="Tokens = word pieces the embedding model reads">Size (tokens) <input type="number" id="chunkSize" name="chunk_size" min="20" max="8191" step="10" value="100"></label>
+                <label>Overlap (tokens) <input type="number" id="overlap" name="overlap" min="0" max="2000" step="5" value="30"></label>
+                <span class="hint-inline">Capped at what the model reads (MiniLM ~250, BGE/E5 ~500)</span>
               </div>
               <div class="inline-fields" id="semanticSettings" hidden>
                 <label title="Cut at the biggest topic jumps. Lower = more, smaller chunks">Breakpoint percentile

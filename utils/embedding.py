@@ -33,7 +33,8 @@ load_dotenv()   # reads OPENAI_API_KEY from the .env file in the project root
 #
 #   dims       = numbers per vector (bigger = more detail, more storage)
 #   max_tokens = longer text is SILENTLY CUT OFF at this length
-#                (~4 characters per token, so 256 tokens = ~1000 characters)
+#                (~5 characters per token for plain English, only ~2 for numbers / chart labels
+#                 -> never guess, use count_tokens(); see evals/token_demo.py)
 #   prefixes   = the instruction each model was trained with
 # ---------------------------------------------------------------------------
 
@@ -94,6 +95,17 @@ class SentenceTransformerEmbedder:
     def embed_query(self, text: str) -> list[float]:
         return self.model.encode(self.query_prefix + text, normalize_embeddings=True).tolist()
 
+    def count_tokens(self, text: str) -> int:
+        """Tokens the model READS for this chunk: doc prefix + text + its 2 special tokens (start/end).
+        Same thing max_tokens counts -> `count_tokens(text) <= max_tokens` means nothing is cut off."""
+        return len(self.model.tokenizer(self.doc_prefix + text, verbose=False)["input_ids"])
+
+    def token_offsets(self, text: str) -> list[tuple[int, int]]:
+        """(start, end) character position of every token of `text` (no prefix, no special tokens).
+        Lets character chunking cut every N tokens while keeping the ORIGINAL text (capitals, spacing)."""
+        encoded = self.model.tokenizer(text, add_special_tokens=False, return_offsets_mapping=True, verbose=False)
+        return [tuple(span) for span in encoded["offset_mapping"]]
+
 
 # ---------------------------------------------------------------------------
 # Embedder 2: OpenAI API - needs OPENAI_API_KEY, costs a tiny amount per call
@@ -104,6 +116,7 @@ class OpenAIEmbedder:
         self.model_name = model_name
         self.client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
         self.max_tokens = 8191   # OpenAI's limit for its embedding models
+        self.encoding = _tiktoken_encoding(model_name)   # OpenAI's own tokenizer, to COUNT tokens locally
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         response = self.client.embeddings.create(model=self.model_name, input=texts)
@@ -111,6 +124,27 @@ class OpenAIEmbedder:
 
     def embed_query(self, text: str) -> list[float]:
         return self.embed([text])[0]   # OpenAI models need no prefix
+
+    def count_tokens(self, text: str) -> int:
+        # disallowed_special=() -> a PDF that happens to contain "<|endoftext|>" is counted as plain text, not an error
+        return len(self.encoding.encode(text, disallowed_special=()))
+
+    def token_offsets(self, text: str) -> list[tuple[int, int]]:
+        """(start, end) character position of every token of `text` (see SentenceTransformerEmbedder)."""
+        tokens = self.encoding.encode(text, disallowed_special=())
+        _, starts = self.encoding.decode_with_offsets(tokens)   # where each token STARTS in the text
+        ends = starts[1:] + [len(text)]                          # ... and ends where the next one starts
+        return list(zip(starts, ends))
+
+
+def _tiktoken_encoding(model_name: str):
+    """tiktoken = OpenAI's tokenizer library. Its token list is downloaded once into cache/tiktoken."""
+    os.environ.setdefault("TIKTOKEN_CACHE_DIR", str(Path(__file__).resolve().parents[1] / "cache" / "tiktoken"))
+    import tiktoken   # imported here so local-model users don't need it loaded
+    try:
+        return tiktoken.encoding_for_model(model_name)   # text-embedding-3-* -> "cl100k_base"
+    except KeyError:                                     # a model tiktoken doesn't know yet
+        return tiktoken.get_encoding("cl100k_base")
 
 
 # ---------------------------------------------------------------------------

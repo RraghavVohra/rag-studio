@@ -304,7 +304,149 @@ STEP 0 - setup (done)
   - check: python -m evals.embedding_demo gave exactly the same numbers as before
         (MiniLM 0.788 / 0.547 / -0.014, BGE 0.766 / 0.708 / 0.426) -> the downgrade broke nothing
 
+STEP 1 - clean reading (done, commit 5c72385)   utils/parsing.py -> read_pages(pdf, mode)
+  PROBLEM: Docling was too slow for an app
+    measured with evals/parsing_speed.py on 10 Bain pages (CPU):
+        Docling, OCR on (default)       16.3 s/page
+        Docling, OCR off                 5.2 s/page   (OCR = reading text from pictures; only needed for scans)
+        Docling, OCR off + fast tables   4.7 s/page   (small gain, worse tables -> NOT used)
+    -> a 285-page book still takes ~25 min the first time. Users would leave.
+  DECISION: the user chooses (frontend row "Parsing"):
+    FAST     = PyMuPDF + 5 cleaning rules. About 1 s per PDF. Default, good for most PDFs.
+    ACCURATE = Docling. For many tables, multi-column layouts, scanned PDFs. Slow once, then cached
+               (cache/docling/<file hash>_ocr|noocr.json -> 2nd build of the same PDF is instant).
+    OCR is switched on automatically ONLY if a page looks scanned (little text + an image).
+
+  FAST MODE - the 5 cleaning rules (general rules, not written for one PDF):
+    1. read text BLOCKS in reading order (get_text("blocks", sort=True)) -> paragraphs stay paragraphs
+       (checked on Bain p.34: order matches what you see on the page, chart on top)
+    2. repeated headers/footers: look at the top 2 + bottom 2 lines of every page; a line that repeats on
+       >= 30% of pages (min 3) is removed. Digits are ignored when comparing, so "33 Technology Report 2025"
+       and "34 Technology Report 2025" count as the same line.
+    3. lines that are only a page number (1-4 digits) at the top/bottom of a page are removed
+    4. NFKC normalization + tabs -> spaces + collapse double spaces (fixes the book's 69,238 tabs, odd characters)
+    5. de-hyphenation: "lead-\ners" -> "leaders" (only when the next line starts with a lowercase letter)
+
+  RESULTS  (python -m evals.parsing_demo, before = old pypdf reading)
+                                    Bain report        Atomic Habits
+    time                            13.1 s -> 1.0 s    53.2 s -> 4.2 s
+    "Technology Report 2025"        59 -> 0            -
+    lines that are only a number    91 -> 18           596 -> 0
+    tabs                            -                  69,238 -> 0
+    broken words (x-\ny)            12 -> 0            50 -> 0
+    The 18 number lines left in Bain are chart axis labels inside the page -> correct to keep them.
+
+  SAFETY CHECKS
+    - scanned PDF guard: if >= 50% of pages look scanned, Fast mode stops with a clear message
+      ("... looks scanned ... Choose 'Accurate' parsing") instead of silently indexing empty pages.
+    - images ON + Accurate: a scanned page already read by Docling (OCR) is not ALSO sent to the vision model
+      -> no duplicate chunks for the same page.
+
+  LESSON: measure first (parsing_speed.py), then decide. "Best quality" is useless if it takes 25 min;
+  give the user a fast default and the accurate option, and cache the slow one.
+  STILL TO DO: try Accurate mode in the app (first Bain parse ~7 min).
+
+STEP 2 - proper sentence splitter (done)   utils/chunking.py -> split_sentences
+  PROBLEM: the old regex cut after EVERY ". " -> "U.S." / "e.g." / "Dr." / "Fig." became fake sentence ends.
+    Semantic chunking embeds every sentence -> a fragment like "U.S." is a noisy vector -> fake topic changes.
+  FIX: nltk Punkt = a small TRAINED model that knows abbreviations, initials, quotes (used by LangChain /
+    LlamaIndex sentence splitters). Data "punkt_tab" (a few MB) is downloaded once into cache/nltk (gitignored),
+    loaded only when semantic chunking runs, built once (lru_cache). Fix 1 (dot leaders) stays as a safety net.
+  TEST (python -m evals.sentence_demo, 12 tricky sentences, last 3 written AFTER choosing the list = held out)
+        old regex            2/12
+        Punkt as it comes    5/12   (fixed U.S., Dr., quotes; still missed e.g., approx., Fig., initials)
+        Punkt + our list    12/12   (held out i.e. / etc. / pp. also OK)
+    "Our list" = a GENERAL English abbreviation list added to Punkt (abbrev_types, a built-in feature):
+    e.g, i.e, etc, vs, approx, fig, no, p, pp, vol, dr, prof, inc, ltd ... + single letters a-z (initials)
+  REAL PDFs (Fast parsing)        old regex   Punkt   Punkt + list
+        Bain sentences               919        925       925     (list changed 0 -> few abbreviations)
+        Atomic Habits sentences    4,784      4,850     4,768
+    Book: Punkt cuts dialogue after a closing quote ("What year is it?" / "1998," I answered.) - the regex couldn't.
+    The list changed 69 book sentences: endnote names (Christopher J. Bryan), "10 p.m.", "no. 4" -> correct.
+  TRADE-OFF (single letters): "...gets an X. As time rolls by..." is now ONE sentence (wrong join).
+    A wrong JOIN keeps two whole sentences together; a wrong SPLIT makes a meaningless fragment ("Christopher J.").
+    Initials are much more common -> keep them. A rule to tell "an X." from "J." would only fit this book.
+  REGRESSION (python -m evals.chunking_demo, Bain, MiniLM, percentile 90)
+        218 chunks, avg 612, min 40, max 1410, 2 cut off  -> IDENTICAL to before = nothing broke
+    Honest: no gain on Bain (almost no abbreviations). The gain is for books, papers, legal text.
+    Chunking eval (22 questions) skipped: Bain's semantic chunks are identical, it would score the same chunks.
+  LESSON: don't trust a standard tool blindly - test it (Punkt alone 5/12). Keep held-out tests so you don't
+    tune to your own examples. Every rule has a trade-off: pick the smaller error and write it down.
+
+STEP 3 - sizes in TOKENS (in progress)
+  WHY: embedding models read TOKENS (word pieces), not characters; longer text is silently cut off
+    (MiniLM 256, BGE 512, OpenAI 8191). Chunk sizes were in characters + a guess of 4 chars/token.
+  SETUP: pip install --dry-run tiktoken -> only tiktoken 0.14.0 new, nothing replaced -> installed, pinned.
+    tiktoken = OpenAI's tokenizer; its token list is cached in cache/tiktoken (downloaded once).
+  MEASURED (python -m evals.token_demo)            chars per token
+        plain English                              5.3
+        names / jargon                             3.2 - 3.8
+        numbers ("$1.2B in FY2025")                2.2      ($1.2B = 5 tokens: $ | 1 | . | 2 | ##b)
+        chart labels                               2.3   (OpenAI 1.6)
+        whole pages: Bain avg 4.9 (lowest 2.7 = table of contents), book avg 4.6 (lowest 3.5 = endnotes/DOIs)
+    -> "4" is fine on AVERAGE but wrong exactly on charts/tables/numbers, where chunks got cut off.
+    -> MiniLM and BGE count the same (same BERT vocabulary); OpenAI counts differently -> always count with
+       the SELECTED model's own tokenizer.
+    -> app default recursive 500 chars = 23-193 tokens (avg 79) = only ~30% of MiniLM, ~15% of BGE capacity.
+
+  3a - semantic chunking counts REAL tokens (fixes the real bug)
+    - every embedder has count_tokens(text): local = its own tokenizer (incl. prefix + 2 special tokens,
+      the same thing max_tokens counts), OpenAI = tiktoken
+    - semantic: a sentence is only added if count_tokens(chunk) <= max_tokens; a tiny leftover (fix 2) is only
+      glued on if the result still fits. Removed: CHARS_PER_TOKEN = 4, semantic_max_chunk_size, the 200 margin.
+      The 1500-char cap stays (quality: one topic per chunk), it is not about the model.
+    RESULT (chunking_demo, Bain, MiniLM, percentile 90)
+                        before   after
+        chunks            218     158     <- prose has ~5 chars/token, the old 824-char limit was too cautious
+        avg chars         612     844
+        cut off         2 of 218  2 of 158   <- still p.18 (285 tok) + p.53 (343 tok): ONE chart "sentence"
+                                                  alone is over 256 tokens -> no sentence rule can fix it -> step 4
+    character / recursive / page-wise: identical (not touched).
+
+  3b - character + recursive sizes in TOKENS (backend)
+    - recursive_chunking(length_function=...): same cutting (paragraph -> line -> sentence -> word),
+      "how big?" = token count. When gluing pieces it measures the REAL joined text (exact for tokens).
+    - character_chunking(token_offsets=...): cuts every N tokens (= LangChain TokenTextSplitter), using the
+      tokenizer's character positions -> the chunk is cut from the ORIGINAL text (capitals, spacing kept).
+    - Without a token counter both work in characters exactly as before (demos stay comparable).
+    - pipeline: size = tokens of YOUR text. The model adds its own tokens (2 start/end markers, + "passage: " for
+      E5) = overhead -> max size = max_tokens - overhead (MiniLM 254). Bigger -> lowered + note, overlap keeps
+      its ratio (1000/300 -> 254/76). Defaults 100/30 tokens ~ the old 500/150 characters.
+    RESULT (python -m evals.size_demo, Bain, MiniLM)        tokens min/avg/max     chars
+        OLD recursive 500/150 chars    383 chunks          7 / 79 / 193         36-499
+        NEW recursive 100/30 tokens    386 chunks          7 / 78 / 100         36-606
+        OLD character 500/150 chars    393 chunks          7 / 94 / 204         36-500
+        NEW character 100/30 tokens    392 chunks          7 / 93 / 101         36-649
+      -> token size is controlled now; the CHARACTER length varies instead (charts need more tokens per char)
+      -> all chunks are exact pieces of the page text (0 not found); asking 1000 with MiniLM -> 254, 0 over
+    KNOWN (accepted): character mode, 1 of 392 chunks = 101 tokens. It cuts at token boundaries, sometimes
+      inside a word ("lead" | "##ers"); counted again alone, the edge piece can count 1 more. Only matters at
+      size = the model's maximum, and only for the naive baseline strategy -> not worth extra code.
+    FRONTEND: "Size (tokens)" / "Overlap (tokens)", defaults 100/30, hint "capped at what the model reads";
+      sidebar shows e.g. "recursive · 100/30 tokens".
+    APP CHECK (Bain, MiniLM, recursive, Cohere rerank): 100/30 -> 386 chunks (= size_demo), asked 1000/300 ->
+      157 chunks (= size_demo, lowered to 254/76).
+    FIX: the sidebar showed what was TYPED (1000/300), not what was USED (254/76) -> misleading.
+      Now fit_chunk_size() (utils/pipeline.py) returns the settings really used, RAGPipeline stores them,
+      main.py sends them back ("chunking"), app.js shows those.
+    SIGNAL FOR 3c (ONE question only, not proof): "How much revenue does AI need by 2030?"
+        100 tokens -> "$2 trillion", pages 33, 34, 35  (correct)
+        254 tokens -> "I couldn't find this", pages 33, 34, 14
+      Big chunks mix topics -> the vector is a blur ("dilution") -> the p.35 chunk no longer matches.
+      Bigger chunk = more context is NOT automatically better, especially for a small model like MiniLM.
+
+STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
+  PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
+  FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
+    each as big as still fits (real token count). Normal sentences come back unchanged. The pieces then go
+    through semantic chunking like normal sentences. (Same idea as LlamaIndex SentenceSplitter.)
+  RESULT (chunking_demo, Bain, MiniLM, percentile 90)
+        chunks 158 -> 159 (the cut chart "sentence")     cut off 2 -> 0     biggest chunk 343 -> 256 tokens
+    -> every semantic chunk is now read COMPLETELY by the model. Other strategies identical.
+
 ## TODO (later)
+- [ ] evals/chunking_demo.py still reads PDFs with pypdf (old reading) -> switch to read_pages(pdf, "fast")
+- [ ] Pin the other packages in requirements.txt (only docling + nltk have "==" now)
 - [ ] Embedding eval: script like evals/compare_rerankers.py, 10-20 HARD questions with known pages, compare models on Hit@3 + MRR
 - [ ] Reranker eval: questions were too easy (no rerank already 100%) -> write harder ones; check why bge-reranker-base was slow (~36 s/question) and missed the quantum question
 - [ ] Read through utils/image_parsing.py code line by line
@@ -312,10 +454,10 @@ STEP 0 - setup (done)
 - [ ] Frontend: show **bold** Markdown in answers instead of literal asterisks
 - [x] Commit points 1-4 (pushed to main as 1f47072)
 - [x] Add vector_store/ to .gitignore (ChromaDB data folder)
-- [ ] Cleaning step before chunking: remove repeated page headers/footers ("33 Technology Report 2025") and the table of contents
-- [ ] Better sentence splitter (nltk / spaCy / pysbd) so "e.g. " and "U.S. " don't end a sentence
+- [x] Cleaning step before chunking: remove repeated page headers/footers -> done in parsing Step 1 (Fast mode rules 2-3; Accurate = Docling furniture). TOC still gets indexed.
+- [x] Better sentence splitter (nltk / spaCy / pysbd) so "e.g. " and "U.S. " don't end a sentence -> parsing Step 2 (nltk Punkt + abbreviation list)
 - [x] Semantic chunking fix: (1) replace dot leaders ". . . ." with an ellipsis before sentence split (TOC pages made 5-char chunks), (2) merge chunks < min_chunk_size into the previous chunk on the same page. Then re-run python -m evals.chunking_demo
 - [x] Semantic max_chunk_size (1500) is bigger than MiniLM reads (~1000) -> fix 3: max size now comes from the embedding model
-- [ ] (optional) Fix 4: 2 chart chunks still too long for MiniLM -> cut over-long "sentences" with recursive chunking, use 3 chars/token
+- [x] (optional) Fix 4: 2 chart chunks still too long for MiniLM -> done as parsing Step 4 (real token counts, 0 cut off)
 - [x] Point 3: chunking fully tested (evals/chunking_eval.py + app check); notes written
 - [ ] Point 4: rerankers (Cohere vs open-source)

@@ -33,7 +33,7 @@ const $ = (selector) => document.querySelector(selector);
 
 // ---------- 2. API ----------
 // Backend contract:
-//   POST /api/pipeline  form-data: files[], config (JSON)  -> { pipeline_id, num_chunks, documents }
+//   POST /api/pipeline  form-data: files[], config (JSON)  -> { pipeline_id, num_chunks, documents, chunking }
 //   POST /api/chat      JSON: { pipeline_id, question }     -> { answer, sources: [{ source, page, text, score, rerank_score }] }
 const api = {
   async buildPipeline(files, config) {
@@ -229,7 +229,8 @@ async function buildPipeline() {
     await sleep(450);
 
     clearChat();   // old answers came from the OLD pipeline - don't let them look like new ones
-    state.config = config;
+    // Show the chunk size the backend REALLY used (it lowers a size too big for the model), not what was typed
+    state.config = { ...config, chunking: result.chunking ?? config.chunking };
     state.pipelineId = result.pipeline_id;
     state.numChunks = result.num_chunks;
     showView("chat");
@@ -270,7 +271,7 @@ function renderSidebar() {
   const rows = [
     ["Parsing", c.parsing.mode],
     ["Images", c.images.enabled ? "on" : "off"],
-    ["Chunking", c.chunking.strategy],
+    ["Chunking", chunkingLabel(c.chunking)],
     ["Chunks", state.numChunks ?? "-"],
     ["Embedding", c.embedding.model],
     ["Retrieve", `top ${c.retrieval.top_k}`],
@@ -367,6 +368,15 @@ function escapeHtml(text) {
   return String(text)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// Sidebar text for the chunking row, e.g. "recursive · 100/30 tokens" or "semantic · p90"
+function chunkingLabel(chunking) {
+  if (["character-wise", "recursive"].includes(chunking.strategy)) {
+    return `${chunking.strategy} · ${chunking.chunk_size}/${chunking.overlap} tokens`;
+  }
+  if (chunking.strategy === "semantic") return `semantic · p${chunking.breakpoint_percentile}`;
+  return chunking.strategy;
 }
 
 function formatSize(bytes) {

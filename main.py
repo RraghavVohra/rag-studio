@@ -107,7 +107,9 @@ def create_pipeline(
     print(f"[pipeline] {pipeline.id} ready: {num_chunks} chunks from {pipeline.documents}")
 
     # 5. Tell the frontend which pipeline to use when chatting ----------------
-    return {"pipeline_id": pipeline.id, "num_chunks": num_chunks, "documents": pipeline.documents}
+    # "chunking" = the settings ACTUALLY used (a size too big for the model was lowered) -> shown in the sidebar
+    return {"pipeline_id": pipeline.id, "num_chunks": num_chunks, "documents": pipeline.documents,
+            "chunking": pipeline.config.chunking.model_dump()}
 
 
 def delete_pipeline(pipeline_id: str) -> None:
