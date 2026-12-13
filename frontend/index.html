@@ -66,11 +66,12 @@
             <div class="row-label">Chunking<small>How documents are split</small></div>
             <div class="row-control">
               <div class="segmented">
-                <!-- Default = Semantic, percentile 80 (step 3c eval: best or tied-best with all 3 embedding models) -->
+                <!-- Default = Recursive 100/30 tokens (step 3c final: ties semantic over 2 documents x 3 models,
+                     sends ~half the text and builds up to 4x faster). Semantic stays available. -->
                 <label><input type="radio" name="chunking" value="page-wise"><span>Page-wise</span></label>
                 <label><input type="radio" name="chunking" value="character-wise"><span>Character</span></label>
-                <label title="Splits at paragraphs, then lines, sentences, words"><input type="radio" name="chunking" value="recursive"><span>Recursive</span></label>
-                <label title="Splits where the topic changes (uses the embedding model)"><input type="radio" name="chunking" value="semantic" checked><span>Semantic</span></label>
+                <label title="Splits at paragraphs, then lines, sentences, words"><input type="radio" name="chunking" value="recursive" checked><span>Recursive</span></label>
+                <label title="Splits where the topic changes (uses the embedding model)"><input type="radio" name="chunking" value="semantic"><span>Semantic</span></label>
               </div>
               <!-- Sizes are TOKENS of the selected embedding model (step 3b). 100/30 tokens ~ the old 500/150 characters -->
               <div class="inline-fields" id="charSettings" hidden>

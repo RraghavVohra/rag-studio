@@ -5,3 +5,4 @@ __pycache__/
 cache/
 vector_store/
 assets/Atomic Habits*.pdf
+evals/data/atomic_habits*

@@ -38,7 +38,7 @@ import re
 import time
 
 from utils.parsing import read_pages
-from utils.pipeline import ChunkingConfig, PipelineConfig, chunk_pdf, make_embedder
+from utils.pipeline import PipelineConfig, chunk_pdf, make_embedder
 from utils.retrieval import Retriever
 from utils.vector_store import VectorStore
 
@@ -46,19 +46,8 @@ PDF = "assets/bain_report_technology_report_2025.pdf"
 EMBEDDERS = ["all-MiniLM-L6-v2", "BAAI/bge-small-en-v1.5"]
 TOP_K = 5
 
-# sizes in TOKENS (step 3b), overlap = 30% of the size
-SETUPS = {
-    "page-wise":     ChunkingConfig(strategy="page-wise"),
-    "character 100": ChunkingConfig(strategy="character-wise", chunk_size=100, overlap=30),   # naive baseline
-    "recursive 64":  ChunkingConfig(strategy="recursive", chunk_size=64, overlap=20),
-    "recursive 100": ChunkingConfig(strategy="recursive", chunk_size=100, overlap=30),        # current app default
-    "recursive 128": ChunkingConfig(strategy="recursive", chunk_size=128, overlap=40),
-    "recursive 200": ChunkingConfig(strategy="recursive", chunk_size=200, overlap=60),
-    "recursive 254": ChunkingConfig(strategy="recursive", chunk_size=254, overlap=76),        # MiniLM's maximum
-    "semantic 80":   ChunkingConfig(strategy="semantic", breakpoint_percentile=80),
-    "semantic 90":   ChunkingConfig(strategy="semantic", breakpoint_percentile=90),
-    "semantic 95":   ChunkingConfig(strategy="semantic", breakpoint_percentile=95),
-}
+# The 10 setups (sizes in TOKENS, 30% overlap) live in evals/eval_setups.py, shared with the book test
+from evals.eval_setups import SETUPS  # noqa: E402
 
 # (question, answer phrase as regex, where the answer sits)
 #   top / middle / end = position on the page,  chart = text from a figure,  paraphrase = different words than the report

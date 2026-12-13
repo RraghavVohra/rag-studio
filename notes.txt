@@ -503,6 +503,96 @@ STEP 3 - sizes in TOKENS (in progress)
       Honest: these are the questions we chose the default WITH -> confirms the app works end to end, not new proof.
     LIMITS: one PDF, 22 questions, retrieval only (no reranker, no LLM).
 
+  3c-2 - SECOND DOCUMENT: Atomic Habits (a book)   python -m evals.book_eval
+    WHY: every Bain question was written by me (the builder) -> risk of evaluation bias, and one document only.
+    QUESTIONS (frozen BEFORE any test, gitignored because they quote the book):
+      Part A: 10 written by the USER (independent tester), all Chapter 19 (p.183-188), 4 multi-part.
+              Answer key = exact phrases found by a keyword search, confirmed by the user.
+      Part B: 20 random pages (rule-based candidates: main text only, not Ch. 19, >= 1000 chars; seed 42),
+              LLM (gpt-5.6-luna) wrote 1 question per page in its own words + an exact quote as answer.
+              Human review with rules fixed in advance -> 3 removed (endnotes page that slipped the filter,
+              whole-book theme, same idea as another page) -> 17 kept. Script: evals/make_book_questions.py
+    SCORES: Full@3 = ALL facts in the top 3 (complete answer), Recall@3 = share of facts found (partial credit).
+      27 questions -> 1 question = 3.7%. Setups shared with the Bain eval (evals/eval_setups.py).
+    RESULT 1 - OpenAI text-embedding-3-small (~5 cents)
+                         Full@3  Recall@3  Full@5   MRR    A     B    ctx
+      page-wise           85%      85%      89%    0.70  90%  82%  5570
+      character 100       85%      90%      89%    0.81  80%  88%  1363
+      recursive 64        74%      81%      81%    0.77  50%  88%   693
+      recursive 100       85%      88%      89%    0.85  80%  88%  1107
+      recursive 128       81%      86%      93%    0.85  70%  88%  1376
+      recursive 200       89%      93%      89%    0.89  80%  94%  2138
+      recursive 254       78%      80%      85%    0.73  80%  76%  2924
+      semantic 80         85%      88%      89%    0.85  80%  88%  2092   <- app default
+      semantic 90         81%      86%      93%    0.81  80%  82%  2969
+      semantic 95         85%      87%      93%    0.80  90%  82%  3668
+    FINDINGS (OpenAI, book)
+      - semantic 80 does NOT win on the book: it TIES with recursive 100 (23/27, Recall 88%, MRR 0.85 - identical).
+        With Bain (+1 question, noise) -> for OpenAI there is no real difference between semantic 80 and recursive 100.
+      - recursive 100 sends ~HALF the text to the LLM (book 1107 vs 2092, Bain 1167 vs 2730) and builds faster
+        (book 53 s vs 89 s).
+      - page-wise ties on Full@3 but ranks answers lower (MRR 0.70) and sends 2.5x more text -> leaving it was right.
+      - multi-part questions A6/A7 need facts from TWO pages (185 + 186/187): only page-wise / big chunks get both
+        -> exactly what step 5 (chunks across page breaks) is for. recursive 64 is too small for them (Part A 50%).
+      - matches Vectara (NAACL 2025): semantic chunking's gains are not consistent across documents.
+    STATUS: PARTIAL. The semantic-80 decision rested mostly on MiniLM (+2/+4 questions on Bain). Default NOT changed
+      yet: run MiniLM + BGE on the book first, then ONE final decision with all 6 results (2 documents x 3 models).
+    RESULT 2 - MiniLM (local, free; semantic is slow on a book: 318-457 s)
+                         Full@3  Recall@3  Full@5   MRR    A     B    ctx   build
+      page-wise           52%      59%      67%    0.47  40%  59%  5330    47 s
+      character 100       56%      62%      63%    0.64  40%  65%  1311   101 s
+      recursive 64        48%      51%      56%    0.49  40%  53%   669   129 s
+      recursive 100       63%      69%      70%    0.69  60%  65%  1090   113 s
+      recursive 128       63%      70%      70%    0.64  60%  65%  1389    92 s
+      recursive 200       52%      59%      70%    0.62  40%  59%  2043   124 s
+      recursive 254       48%      52%      78%    0.49  40%  53%  2616   130 s
+      semantic 80         56%      61%      67%    0.58  50%  59%  1870   318 s
+      semantic 90         52%      59%      63%    0.54  50%  53%  2328   457 s
+      semantic 95         48%      52%      70%    0.48  40%  53%  2580   357 s
+    FINDINGS (MiniLM, book)
+      - recursive 100 beats semantic 80 by 2 questions (17 vs 15 of 27) and has the best MRR (0.69 vs 0.58)
+        = the OPPOSITE of Bain (MiniLM: semantic +2). MiniLM is weak on a long book overall (max 63%).
+      - A10 (Yerkes-Dodson), B6, B7: missed by EVERY setup with MiniLM -> a model limit, not a chunking one.
+    INTERIM (semantic 80 vs recursive 100, questions in the top 3):
+                    MiniLM          BGE            OpenAI
+      Bain          semantic +2     semantic +1    semantic +1
+      Book          recursive +2    (to run)       tie
+      -> semantic is NOT consistently better: the direction flips with the document (= Vectara's finding).
+      -> my Bain claim "semantic 80 is never worse, for any model" held for Bain only; the book disproves it.
+      -> tie-breaker fixed in advance (same accuracy -> less text) points to recursive 100: ~half the text to the
+         LLM, 2-3x faster build (book MiniLM 113 s vs 318 s).
+      BGE on the book still to run (promised: decide with all 6). It can only matter if recursive 100 is CLEARLY
+      worse there (3+ questions).
+    RESULT 3 - BGE small (local, free)
+                         Full@3  Recall@3  Full@5   MRR    A     B    ctx   build
+      page-wise           63%      67%      78%    0.62  60%  65%  5816   282 s
+      character 100       67%      73%      81%    0.68  70%  65%  1367   165 s
+      recursive 64        59%      64%      67%    0.57  50%  65%   716   182 s
+      recursive 100       70%      76%      78%    0.74  70%  71%  1144   144 s
+      recursive 128       70%      77%      78%    0.75  70%  71%  1402   139 s
+      recursive 200       74%      81%      78%    0.78  70%  76%  2078   167 s
+      recursive 254       70%      75%      85%    0.70  70%  71%  2744   173 s
+      semantic 80         67%      70%      81%    0.69  60%  71%  1772   563 s
+      semantic 90         63%      69%      74%    0.66  50%  71%  2715   504 s
+      semantic 95         70%      75%      78%    0.71  70%  71%  3401   520 s
+    FINAL - all 6 runs, semantic 80 vs recursive 100 (questions with the answer in the top 3)
+                    MiniLM          BGE             OpenAI
+      Bain (22)     semantic +2     semantic +1     semantic +1
+      Book (27)     recursive +2    recursive +1    tie
+      -> a TIE: semantic +1 question over 147 question-runs. The winner depends on the document (= Vectara).
+      -> recursive 100 sends ~half the text (~1,100 vs 1,800-2,700 chars) and builds up to 4x faster
+         (book: OpenAI 53 vs 89 s, MiniLM 113 vs 318 s, BGE 144 vs 563 s).
+      -> recursive 100 matches or beats page-wise in 5 of 6 runs; page-wise sends ~5x more text.
+      -> semantic percentile over all 6 runs: 80 = 113, 90 = 109, 95 = 111 questions -> 80 stays its default.
+    DECISION 3 (FINAL): app default strategy semantic 80 -> RECURSIVE 100/30 tokens (pipeline.py + index.html).
+      Measured: the tie, the text size, the build time. Rule fixed in advance (decision 1, before any book test):
+      same accuracy -> less text wins. Research (Chroma, Vectara) agrees, but did not decide it.
+      Semantic stays available as an option (it helped a little on the report).
+    LESSON: decision 2 (semantic 80, Bain only) was too early - one document is not enough. The second document,
+      with questions written by an independent tester, reversed it. That is the process working, not failing.
+    LIMITS: 2 documents, 49 questions, retrieval only (no reranker, no LLM). Other kinds of PDF (e.g. contracts)
+      could behave differently.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
@@ -514,7 +604,11 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
 
 ## TODO (later)
 - [x] 3c follow-up: run chunking_eval with OpenAI text-embedding-3-small -> default strategy now semantic 80
-- [ ] Second eval question set on Atomic Habits (a book, different from the Bain report) -> confirm (or revisit) the semantic 80 default
+- [x] Second eval question set on Atomic Habits -> done (3c-2): Part A 10 user questions + Part B 17 random-page
+      questions, frozen before testing (gitignored). Result: semantic = recursive (tie) -> default now recursive 100/30.
+- [ ] Answer-quality test (later, after retrieval): write ELABORATE ideal answers (user's idea) and grade the LLM's
+      answers with an AI judge (e.g. RAGAS: faithfulness, completeness). The retrieval test uses short exact phrases
+      on purpose: a long phrase can be split across two chunks and unfairly count as "not found".
 - [ ] evals/chunking_demo.py still reads PDFs with pypdf (old reading) -> switch to read_pages(pdf, "fast")
 - [ ] Pin the other packages in requirements.txt (only docling + nltk have "==" now)
 - [ ] Embedding eval: script like evals/compare_rerankers.py, 10-20 HARD questions with known pages, compare models on Hit@3 + MRR

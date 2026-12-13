@@ -31,9 +31,11 @@ from utils.vector_store import VectorStore
 # ---------------------------------------------------------------------------
 
 class ChunkingConfig(BaseModel):
-    # Default = semantic, percentile 80 (step 3c: best or tied-best Hit@3 + Hit@5 with all 3 embedding models on the
-    # 22-question Bain eval; page-wise was worst with MiniLM and sends 2x more text to the LLM). Validated on ONE pdf.
-    strategy: Literal["page-wise", "character-wise", "recursive", "semantic"] = "semantic"   # only these values are allowed
+    # Default = recursive 100/30 tokens (step 3c final, 2 documents x 3 embedding models = 6 eval runs):
+    # semantic 80 vs recursive 100 TIE (Bain: semantic +2/+1/+1, book: recursive +2/+1/tie) -> rule fixed in advance:
+    # same accuracy -> less text wins. Recursive sends ~half the text to the LLM and builds up to 4x faster.
+    # Semantic stays available (percentile 80 = best of 80/90/95 over all 6 runs). Page-wise: matched or beaten 5 of 6.
+    strategy: Literal["page-wise", "character-wise", "recursive", "semantic"] = "recursive"   # only these values are allowed
     # Step 3b: sizes are TOKENS of the selected embedding model (was characters). 100/30 ~ the old 500/150 chars.
     chunk_size: int = Field(100, ge=20, le=8191)                     # ge = "greater or equal", le = "less or equal"
     overlap: int = Field(30, ge=0)
