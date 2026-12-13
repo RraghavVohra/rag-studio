@@ -31,11 +31,13 @@ from utils.vector_store import VectorStore
 # ---------------------------------------------------------------------------
 
 class ChunkingConfig(BaseModel):
-    strategy: Literal["page-wise", "character-wise", "recursive", "semantic"] = "page-wise"   # only these values are allowed
+    # Default = semantic, percentile 80 (step 3c: best or tied-best Hit@3 + Hit@5 with all 3 embedding models on the
+    # 22-question Bain eval; page-wise was worst with MiniLM and sends 2x more text to the LLM). Validated on ONE pdf.
+    strategy: Literal["page-wise", "character-wise", "recursive", "semantic"] = "semantic"   # only these values are allowed
     # Step 3b: sizes are TOKENS of the selected embedding model (was characters). 100/30 ~ the old 500/150 chars.
     chunk_size: int = Field(100, ge=20, le=8191)                     # ge = "greater or equal", le = "less or equal"
     overlap: int = Field(30, ge=0)
-    breakpoint_percentile: int = Field(90, ge=50, le=99)             # semantic only: cut at the top 10% topic jumps
+    breakpoint_percentile: int = Field(80, ge=50, le=99)             # semantic only: cut at the top 20% topic jumps
 
 
 class EmbeddingConfig(BaseModel):

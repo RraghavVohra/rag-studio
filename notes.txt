@@ -434,6 +434,74 @@ STEP 3 - sizes in TOKENS (in progress)
         254 tokens -> "I couldn't find this", pages 33, 34, 14
       Big chunks mix topics -> the vector is a blur ("dilution") -> the p.35 chunk no longer matches.
       Bigger chunk = more context is NOT automatically better, especially for a small model like MiniLM.
+      -> 3c did NOT confirm this (see below): recursive 254 scored the same as 100. One question misled us.
+
+  3c - which size? (python -m evals.chunking_eval, Bain, 22 questions, retrieval only: no rerank, no LLM)
+    Eval updated: sizes in TOKENS (30% overlap), answer key reads with Fast parsing (stops if a phrase is missing).
+    Rule: 1 question = 4.5% -> a gap of 1-2 questions is noise; trust only gaps that show up for BOTH models.
+                         Hit@3 MiniLM   Hit@3 BGE   Hit@5 MiniLM/BGE   ctx (chars to LLM)
+      page-wise              64%           86%          77 / 91          5100-5800
+      character 100          73%           82%          77 / 86          1400
+      recursive 64           82%           82%          82 / 86           750
+      recursive 100          68%           82%          82 / 86          1200   <- app default
+      recursive 128          68%           77%          86 / 86          1500
+      recursive 200          68%           82%          91 / 82          2150
+      recursive 254          73%           82%          82 / 82          2900
+      semantic 80            77%           86%          91 / 95          2400-2700
+      semantic 90            86%           82%          91 / 91          2800-3100
+      semantic 95            86%           77%          91 / 86          2900-3350
+    FINDINGS
+      1. Size 64-254 tokens: no clear winner. BGE 77-82% (noise). MiniLM: rec 64 leads by 3 questions, BGE doesn't
+         confirm it -> not proven.
+      2. Last week's "254 tokens = dilution" signal is NOT confirmed (rec 254 = rec 100 for both models).
+      3. Semantic: best Hit@5 for both models (91-95%). Real gain only with MiniLM (sem 90 vs rec 100: +4 questions);
+         with BGE +1 question = noise. Costs ~3x build time (75-155 s vs 25-50 s).
+      4. Page-wise depends on the model: BGE 86% (tied best), MiniLM 64% (worst - MiniLM reads only 256 tokens of a
+         much longer page). And 4-5x more text for the LLM.
+      5. Two questions fail almost everywhere ("old content 80%", "reassure engineers") -> chunking can't fix them;
+         a job for reranking / later steps.
+    RESEARCH (checked AFTER our results, so it couldn't bias them)
+      - Chroma, "Evaluating Chunking Strategies for Retrieval" (research.trychroma.com/evaluating-chunking):
+        recursive splitter does well when parametrized well (~200 tokens); semantic gains inconsistent.
+      - Vectara, "Is Semantic Chunking Worth the Computational Cost?" (NAACL 2025 Findings, arxiv 2410.13070):
+        semantic's extra cost is not matched by consistent gains; fixed-size = robust default; with good
+        embeddings chunking matters less.
+      - NVIDIA, "Finding the Best Chunking Strategy for Accurate AI Responses" (developer.nvidia.com blog):
+        page-level best on average, but dataset-dependent; factoid questions favour smaller chunks.
+        (only summaries read, not the full tables)
+      -> our data agrees: the better model (BGE) is much less sensitive to chunking (77-86%) than MiniLM (64-86%).
+    DECISION: keep the default at 100/30 tokens. No size wins for both models; among the tied sizes 100 sends less
+      text to the LLM (1200 chars vs 2150-2900 for 200/254) = cheaper + faster for the same hit rate.
+    OPENAI RUN (python -m evals.chunking_eval --embedders text-embedding-3-small, ~1-2 cents)
+      The app's default embedding model. eval now uses make_embedder (same as the app: local or OpenAI by name).
+                         Hit@1   Hit@3   Hit@5   MRR    ctx
+      page-wise           73%     91%     91%   0.81   5747   <- app default until now
+      character 100       68%     82%     91%   0.77   1396
+      recursive 64        68%     82%     86%   0.74    748
+      recursive 100       68%     91%     95%   0.78   1167
+      recursive 128       68%     86%     91%   0.76   1534
+      recursive 200       68%     86%     91%   0.77   2263
+      recursive 254       64%     86%     95%   0.76   2970
+      semantic 80         82%     95%    100%   0.90   2730   <- first on every score, only setup with 22/22 in top 5
+      semantic 90         64%     86%     95%   0.77   3182
+      semantic 95         68%     91%     91%   0.79   3465
+    ALL 3 MODELS (questions with the answer in the top 3, out of 22)
+                         page-wise   recursive 100   semantic 80
+      MiniLM                14            15             17
+      BGE                   19            18             19
+      OpenAI                20            20             21
+      -> semantic 80 is never worse than recursive 100 or page-wise, for any model, on Hit@3 AND Hit@5 (6 of 6).
+         Each single gap is small (1-2 questions for BGE/OpenAI) but the direction is always the same.
+      -> page-wise: worst with MiniLM, never better than semantic 80, and 2x more text for the LLM (5747 vs 2730).
+      LIMIT: all 3 models answered the SAME 22 questions on the SAME report -> not 3 independent proofs, and Vectara
+      found semantic gains vary by dataset -> may not hold for a book.
+    DECISION 2: app default strategy page-wise -> SEMANTIC, percentile 90 -> 80 (pipeline.py + index.html).
+      Cost: build ~2x slower with OpenAI (Bain 34 s vs 18 s) + a little API use for sentence windows.
+      Status: validated on ONE document -> next: Atomic Habits question set; if the book disagrees, revisit.
+    APP CHECK (defaults: Fast, semantic 80, OpenAI embedding, Cohere rerank, Bain): 10 of 10 eval questions answered
+      correctly with the right page, incl. the 2 hard ones ("old content 80%" p.63, "not a replacement" p.67).
+      Honest: these are the questions we chose the default WITH -> confirms the app works end to end, not new proof.
+    LIMITS: one PDF, 22 questions, retrieval only (no reranker, no LLM).
 
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
@@ -445,6 +513,8 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
     -> every semantic chunk is now read COMPLETELY by the model. Other strategies identical.
 
 ## TODO (later)
+- [x] 3c follow-up: run chunking_eval with OpenAI text-embedding-3-small -> default strategy now semantic 80
+- [ ] Second eval question set on Atomic Habits (a book, different from the Bain report) -> confirm (or revisit) the semantic 80 default
 - [ ] evals/chunking_demo.py still reads PDFs with pypdf (old reading) -> switch to read_pages(pdf, "fast")
 - [ ] Pin the other packages in requirements.txt (only docling + nltk have "==" now)
 - [ ] Embedding eval: script like evals/compare_rerankers.py, 10-20 HARD questions with known pages, compare models on Hit@3 + MRR

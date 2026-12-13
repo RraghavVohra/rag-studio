@@ -66,10 +66,11 @@
             <div class="row-label">Chunking<small>How documents are split</small></div>
             <div class="row-control">
               <div class="segmented">
-                <label><input type="radio" name="chunking" value="page-wise" checked><span>Page-wise</span></label>
+                <!-- Default = Semantic, percentile 80 (step 3c eval: best or tied-best with all 3 embedding models) -->
+                <label><input type="radio" name="chunking" value="page-wise"><span>Page-wise</span></label>
                 <label><input type="radio" name="chunking" value="character-wise"><span>Character</span></label>
                 <label title="Splits at paragraphs, then lines, sentences, words"><input type="radio" name="chunking" value="recursive"><span>Recursive</span></label>
-                <label title="Splits where the topic changes (uses the embedding model)"><input type="radio" name="chunking" value="semantic"><span>Semantic</span></label>
+                <label title="Splits where the topic changes (uses the embedding model)"><input type="radio" name="chunking" value="semantic" checked><span>Semantic</span></label>
               </div>
               <!-- Sizes are TOKENS of the selected embedding model (step 3b). 100/30 tokens ~ the old 500/150 characters -->
               <div class="inline-fields" id="charSettings" hidden>
@@ -79,7 +80,7 @@
               </div>
               <div class="inline-fields" id="semanticSettings" hidden>
                 <label title="Cut at the biggest topic jumps. Lower = more, smaller chunks">Breakpoint percentile
-                  <input type="number" id="percentile" name="breakpoint_percentile" min="50" max="99" step="1" value="90"></label>
+                  <input type="number" id="percentile" name="breakpoint_percentile" min="50" max="99" step="1" value="80"></label>
               </div>
             </div>
           </div>

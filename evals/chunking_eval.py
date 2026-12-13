@@ -1,13 +1,21 @@
 """
 Full chunking test: which strategy + settings retrieves best?
 
-  8 chunking setups  x  2 embedding models  x  22 questions
+  10 chunking setups  x  2 embedding models  x  22 questions
   (no reranker, no LLM -> we measure the effect of chunking alone)
+
+  Step 3c: character / recursive sizes are TOKENS of the embedding model (step 3b), all with 30% overlap
+  (fix 5: overlap of ~30% worked best). 254 = the most MiniLM can read (256 - 2 own tokens).
+  PDF read with Fast parsing, exactly like the app.
 
 THE ANSWER KEY
 Every question has a short answer phrase (a regex). A chunk "contains the answer" if the phrase
 is inside it. Pages are NOT fixed by hand: the script finds every page that contains the phrase
 itself, so facts that the report repeats (e.g. in "At a Glance" summaries) count automatically.
+If a phrase is not found in the (Fast) text at all, the script STOPS - a broken key must not score anything.
+
+HOW MUCH CAN IT PROVE? 22 questions -> 1 question = 4.5%. A gap of 1-2 questions is noise;
+trust only clear gaps that show up for BOTH embedding models.
 
 METRICS (per setup)
   Hit@1 / Hit@3 / Hit@5  % of questions where a chunk WITH the answer is in the top 1 / 3 / 5
@@ -19,16 +27,18 @@ Run from the project root:   python -m evals.chunking_eval
 Local models only (free). Takes ~10 minutes: every setup x every embedder.
 
 Only some setups / one embedder (much faster):
-    python -m evals.chunking_eval --setups "recursive 500" "recursive 500/150" "character 500" --embedders BAAI/bge-small-en-v1.5
+    python -m evals.chunking_eval --setups "recursive 100" "semantic 80" --embedders BAAI/bge-small-en-v1.5
+
+With OpenAI embeddings (the app's default model - uses OPENAI_API_KEY, costs ~1-2 cents for all setups):
+    python -m evals.chunking_eval --embedders text-embedding-3-small
 """
 
 import argparse
 import re
 import time
 
-from utils.chunking import page_chunking
-from utils.embedding import SentenceTransformerEmbedder
-from utils.pipeline import ChunkingConfig, PipelineConfig, chunk_pdf
+from utils.parsing import read_pages
+from utils.pipeline import ChunkingConfig, PipelineConfig, chunk_pdf, make_embedder
 from utils.retrieval import Retriever
 from utils.vector_store import VectorStore
 
@@ -36,13 +46,15 @@ PDF = "assets/bain_report_technology_report_2025.pdf"
 EMBEDDERS = ["all-MiniLM-L6-v2", "BAAI/bge-small-en-v1.5"]
 TOP_K = 5
 
+# sizes in TOKENS (step 3b), overlap = 30% of the size
 SETUPS = {
     "page-wise":     ChunkingConfig(strategy="page-wise"),
-    "character 500": ChunkingConfig(strategy="character-wise", chunk_size=500, overlap=50),
-    "recursive 300": ChunkingConfig(strategy="recursive", chunk_size=300, overlap=50),
-    "recursive 500": ChunkingConfig(strategy="recursive", chunk_size=500, overlap=50),
-    "recursive 500/150": ChunkingConfig(strategy="recursive", chunk_size=500, overlap=150),   # overlap test
-    "recursive 800": ChunkingConfig(strategy="recursive", chunk_size=800, overlap=100),
+    "character 100": ChunkingConfig(strategy="character-wise", chunk_size=100, overlap=30),   # naive baseline
+    "recursive 64":  ChunkingConfig(strategy="recursive", chunk_size=64, overlap=20),
+    "recursive 100": ChunkingConfig(strategy="recursive", chunk_size=100, overlap=30),        # current app default
+    "recursive 128": ChunkingConfig(strategy="recursive", chunk_size=128, overlap=40),
+    "recursive 200": ChunkingConfig(strategy="recursive", chunk_size=200, overlap=60),
+    "recursive 254": ChunkingConfig(strategy="recursive", chunk_size=254, overlap=76),        # MiniLM's maximum
     "semantic 80":   ChunkingConfig(strategy="semantic", breakpoint_percentile=80),
     "semantic 90":   ChunkingConfig(strategy="semantic", breakpoint_percentile=90),
     "semantic 95":   ChunkingConfig(strategy="semantic", breakpoint_percentile=95),
@@ -94,8 +106,8 @@ def has_answer(chunk_text: str, pattern: str) -> bool:
     return re.search(pattern, flat(chunk_text)) is not None
 
 
-# --- 0. Check the answer key against the PDF -------------------------------------------
-pages = page_chunking(PDF)
+# --- 0. Check the answer key against the PDF (Fast parsing = the same text the chunks come from) ---
+pages = read_pages(PDF, "fast")
 print("ANSWER KEY (pages that contain each answer, found automatically)")
 for question, pattern, kind in QUESTIONS:
     found = [p.metadata["page"] for p in pages if has_answer(p.text, pattern)]
@@ -107,7 +119,7 @@ results = {}   # (embedder, setup) -> metrics
 ranks = {}     # (embedder, setup) -> rank of the first answer chunk per question (None = not in top 5)
 
 for embedder_name in EMBEDDERS:
-    embedder = SentenceTransformerEmbedder(embedder_name)
+    embedder = make_embedder(embedder_name)   # same as the app: local model OR OpenAI, picked by name
     for setup_name, chunking in SETUPS.items():
         start = time.perf_counter()
         chunks = chunk_pdf(PDF, PipelineConfig(chunking=chunking), embedder)
