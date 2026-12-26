@@ -315,13 +315,14 @@ async function sendQuestion(text) {
 // Turn "(page 5)" in the answer into a small citation chip, and list the sources below
 function answerHtml({ answer, sources = [] }) {
   const body = escapeHtml(answer)
-    .replace(/\(page (\d+)\)/gi, '<span class="cite">p. $1</span>')
+    // "(page 5)", "(pages 5-6)" or "(pages 32, 21)" -> a small page badge
+    .replace(/\(pages? (\d+(?:\s*[-–,]\s*\d+)*)\)/gi, (_, pages) => `<span class="cite">p. ${pages.replace(/\s*-\s*/g, "–")}</span>`)
     .replace(/\n/g, "<br>");
 
   const items = sources.map((s) => `
     <li class="source">
       <div class="source-head">
-        <span class="cite">p. ${escapeHtml(String(s.page))}</span>
+        <span class="cite">p. ${escapeHtml(String(s.page))}${s.page_end && s.page_end !== s.page ? "–" + escapeHtml(String(s.page_end)) : ""}</span>
         <span class="source-name">${escapeHtml(s.source)}${s.type === "figure" ? " · figure" : ""}</span>
         ${scoreHtml("vector", s.score)}
         ${scoreHtml("rerank", s.rerank_score)}

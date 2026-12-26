@@ -373,7 +373,7 @@ STEP 2 - proper sentence splitter (done)   utils/chunking.py -> split_sentences
   LESSON: don't trust a standard tool blindly - test it (Punkt alone 5/12). Keep held-out tests so you don't
     tune to your own examples. Every rule has a trade-off: pick the smaller error and write it down.
 
-STEP 3 - sizes in TOKENS (in progress)
+STEP 3 - sizes in TOKENS (done: 3a, 3b, 3c; final default = recursive 100/30, see DECISION 3)
   WHY: embedding models read TOKENS (word pieces), not characters; longer text is silently cut off
     (MiniLM 256, BGE 512, OpenAI 8191). Chunk sizes were in characters + a guess of 4 chars/token.
   SETUP: pip install --dry-run tiktoken -> only tiktoken 0.14.0 new, nothing replaced -> installed, pinned.
@@ -470,7 +470,7 @@ STEP 3 - sizes in TOKENS (in progress)
         page-level best on average, but dataset-dependent; factoid questions favour smaller chunks.
         (only summaries read, not the full tables)
       -> our data agrees: the better model (BGE) is much less sensitive to chunking (77-86%) than MiniLM (64-86%).
-    DECISION: keep the default at 100/30 tokens. No size wins for both models; among the tied sizes 100 sends less
+    DECISION 1: keep the default at 100/30 tokens. No size wins for both models; among the tied sizes 100 sends less
       text to the LLM (1200 chars vs 2150-2900 for 200/254) = cheaper + faster for the same hit rate.
     OPENAI RUN (python -m evals.chunking_eval --embedders text-embedding-3-small, ~1-2 cents)
       The app's default embedding model. eval now uses make_embedder (same as the app: local or OpenAI by name).
@@ -592,6 +592,39 @@ STEP 3 - sizes in TOKENS (in progress)
       with questions written by an independent tester, reversed it. That is the process working, not failing.
     LIMITS: 2 documents, 49 questions, retrieval only (no reranker, no LLM). Other kinds of PDF (e.g. contracts)
       could behave differently.
+
+STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the rule set in advance)
+  PROBLEM: character/recursive cut EACH PAGE separately and semantic forces a cut at every page break
+    -> a sentence running from the bottom of one page onto the next becomes two broken pieces.
+  MEASURED FIRST (python -m evals.page_break_demo, Fast parsing)
+                                              Bain           Atomic Habits
+      page ends mid-sentence (weak sign)      38/76 (50%)    141/281 (50%)
+      ...and next page starts small (strong)  14/76 (18%)     99/281 (35%)
+    Book examples are clearly real ("...the quality of our lives often depends on the quality of our" | "habits.").
+    Bain: in 4 of 6 examples a chart's SOURCE line sits in the middle of the sentence (text flows around a chart
+    at the page break). 1 false alarm (copyright page -> dictionary definition).
+  DECISION (threshold set before running: >= 30% -> worth it): overall 113/357 = 32% -> do step 5.
+  LIMIT: joining pages cannot remove a chart source line in the middle of a sentence (Fast parsing doesn't know
+    where charts are; Docling / Accurate mode does) -> fixes the book well, the report only partly.
+  WHAT WAS BUILT: join_pages (space if a page ends mid-sentence, paragraph break otherwise) + page/page_end per chunk,
+    semantic without the forced page cut, citations "(pages 185-186)". Self-check on a fake 3-page document passed.
+  KEEP RULE (set BEFORE the test): recursive 100 may drop at most 1 question in any run AND its total must be >= before.
+  RESULT (Bain, python -m evals.chunking_eval --setups "recursive 100" "semantic 80", questions in the top 3 of 22)
+                         MiniLM        BGE           OpenAI        total
+      recursive 100      15 -> 17      18 -> 17      20 -> 18      53 -> 52
+      semantic 80        17 -> 16      19 -> 20      21 -> 20      57 -> 56
+    -> OpenAI -2 and total -1 -> FAILS the rule -> code UNDONE (back to commit bb83cab). Book test not needed:
+       the rule was already decided.
+  WHY: OpenAI lost "reassure engineers" (rank 1 -> not found) and "AI compute demand" (3 -> not found).
+    "Reassure engineers" sits at the END of p.67: after step 5 its chunk ran on into the next page's NEW topic
+    -> a blurrier vector -> missed. Exactly the risk named before the test.
+  LESSON: in a REPORT a page break is often also a TOPIC break - cutting at pages helps keep topics apart.
+    In a BOOK sentences flow across pages. "Join the pages" helps one kind of document and hurts another.
+    Not tried: smarter variants (e.g. join only if the next page starts lowercase) - testing tweak after tweak on the
+    same 49 questions until one passes would be overfitting to our exam.
+  KEPT: evals/page_break_demo.py (measuring tool, changes nothing in the app).
+  SEPARATE SMALL FIX (kept, not part of step 5): frontend/app.js turns "(pages 32, 21)" / "(pages 5-6)" in an answer
+    into a page badge too (before only "(page 5)" was; an earlier answer showed "(pages 32, 21)" as plain text).
 
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
