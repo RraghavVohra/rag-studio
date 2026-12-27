@@ -64,7 +64,10 @@ class RerankingConfig(BaseModel):
         "cross-encoder/ms-marco-MiniLM-L-6-v2",       # the rest: open-source, run locally (see utils/reranking.py)
         "BAAI/bge-reranker-base",
         "BAAI/bge-reranker-v2-m3",
-    ] = "rerank-v3.5"
+    ] = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    # Default = free ms-marco (goal 4, decision 4): with free BGE search both rerankers add +3 complete answers
+    # (ms-marco = Cohere: 40/49); over both search models ms-marco is 2 behind Cohere (allowed), 0.55 s/question.
+    # Free, local, no API key, no rate limit. Cohere stays available.
     top_n: int = Field(3, ge=1, le=20)
 
 

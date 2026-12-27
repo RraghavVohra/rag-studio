@@ -128,8 +128,9 @@
                 <span class="sr-only">Enable reranking</span>
               </label>
               <select id="rerankModel" name="rerank_model" aria-label="Reranker model">
-                <option value="rerank-v3.5" selected>Cohere rerank-v3.5 (API)</option>
-                <option value="cross-encoder/ms-marco-MiniLM-L-6-v2">MS MARCO MiniLM · fast (local)</option>
+                <!-- Default = free MS MARCO (goal 4: matches Cohere with local search, 2 behind overall, ~0.55 s) -->
+                <option value="cross-encoder/ms-marco-MiniLM-L-6-v2" selected>MS MARCO MiniLM · free, fast (local)</option>
+                <option value="rerank-v3.5">Cohere rerank-v3.5 (API)</option>
                 <option value="BAAI/bge-reranker-base">BGE reranker base (local)</option>
                 <option value="BAAI/bge-reranker-v2-m3">BGE reranker v2-m3 · slow (local)</option>
               </select>

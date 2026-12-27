@@ -626,6 +626,60 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   SEPARATE SMALL FIX (kept, not part of step 5): frontend/app.js turns "(pages 32, 21)" / "(pages 5-6)" in an answer
     into a page badge too (before only "(page 5)" was; an earlier answer showed "(pages 32, 21)" as plain text).
 
+## GOAL 4 - rerankers: Cohere vs open-source  (python -m evals.reranker_eval)
+  TEST: the app's real settings (Fast parsing, recursive 100/30, OpenAI embedding, top 10 -> best 3), the same
+    49 questions (22 Bain + 27 book). The search runs ONCE per question; every option re-orders the SAME 10 chunks.
+    Bain questions moved to evals/bain_questions.py (shared by chunking_eval + reranker_eval).
+  RULE (set BEFORE running): a free reranker becomes the default only if (1) Full@3 total <= 2 behind Cohere AND
+    (2) <= 1 s per question. If no reranker beats "none" by 3+, reranking doesn't help on these documents.
+  RESULT (run 1, all 3 free models loaded at once)
+                   Full@3 (of 49)   Recall@3   MRR    ms/question
+      none              43             89%     0.81        0
+      cohere            43             91%     0.88      944
+      ms-marco          41             86%     0.81     2624   (Bain 1329, book 3679)
+      bge-base          39             83%     0.82    11911
+      bge-m3            42             87%     0.88    Bain 13854, book 2233134 (!)
+    ceiling: 48 of 49 have every fact somewhere in the top 10.
+  FINDINGS
+    - Cohere adds NO complete answers vs no reranker (43 = 43) but puts the right chunk FIRST more often (MRR .81 -> .88).
+      It fixed R12, B9 (not in top 3 -> rank 1) and broke R1, A8, B7.
+    - accuracy rule: ms-marco -2 (pass), bge-m3 -1 (pass), bge-base -4 (fail).
+    - MY MISTAKE: the "beat none by 3+" bar was set without checking the headroom. The search alone already gets 43;
+      the ceiling is 48 -> a reranker could add at most 5. The test can barely show a gain on these documents.
+    - SPEED NUMBERS UNRELIABLE: bge-m3 = 37 min per book question is impossible in normal running -> the laptop
+      most likely ran out of memory (~3.5 GB of models loaded together) or slept. Even ms-marco (22M params)
+      should be well under 1 s. Accuracy is not affected by this; speed must be re-measured with ONE model loaded.
+    - bge-m3: even its best measurement (Bain 13.9 s/question) is far above the 1 s limit -> fails rule (2).
+  RUN 2 - clean speed (only ms-marco loaded): Full@3 41 of 49 (identical to run 1), MRR 0.81, 573 ms/question
+    (Bain 618, book 536) -> passes rule (2). By the rule AS WRITTEN: ms-marco may replace Cohere.
+  GAP IN MY RULE: it compared free rerankers with Cohere, not with NO reranker. "none" = 43 = Cohere, and beats
+    ms-marco by 2 (noise). With OpenAI search, no reranker added a single complete answer on our 49 questions.
+    ms-marco is slightly worse on the book (21 vs 23): trained on web-search queries, not book prose.
+    But the headroom is tiny (43 -> max 48) -> this cannot prove rerankers useless.
+  RUN 3 (planned) - where there IS room: free local search (BGE small) + none / cohere / ms-marco.
+    RULE (set before running): a reranker beats "none" by 3+ questions with BGE -> reranking stays ON by default with
+    the free ms-marco (passed the Cohere rule; with OpenAI search it costs nothing within noise).
+    Otherwise -> reranking OFF by default (same accuracy, free and instant = tie-breaker); Cohere / ms-marco optional.
+    python -m evals.reranker_eval --embedder BAAI/bge-small-en-v1.5 --rerankers none cohere ms-marco
+  RUN 3 - BGE small search (weaker -> room for a reranker; ceiling 43 of 49)
+                   Full@3 (of 49)   Recall@3   MRR    ms/question     Bain / Book
+      none              37             79%     0.73        0           18 / 19
+      cohere            40             84%     0.83      422           19 / 21
+      ms-marco          40             83%     0.83      547           19 / 21
+    -> both rerankers +3 over none (exactly the threshold), on BOTH documents (+1 Bain, +2 book), MRR .73 -> .83.
+    -> free ms-marco = paid Cohere here (40 = 40, MRR .83 = .83).
+  DECISION 4 (FINAL, by the rules set in advance):
+    - rerankers beat "none" by 3+ with BGE -> reranking stays ON by default
+    - ms-marco vs Cohere over both search models: 81 vs 83 (2 behind, allowed); 0.55-0.57 s per question (<= 1 s)
+    -> default reranker: Cohere rerank-v3.5 -> cross-encoder/ms-marco-MiniLM-L-6-v2 (free, local, offline).
+       Cohere stays available.
+    Honest: +3 is exactly at the threshold (clear but small). With the default OpenAI search ms-marco is 2 behind
+    "none" (noise) -> a little extra time for no measured gain there; kept ON because the local search models
+    clearly gain and one default for everyone is simpler.
+    Practical extra: Cohere's trial key hit its rate limit 16 times in this run (~10 calls/min) -> in the app, fast
+    questions with a trial key would fail. ms-marco: no key, no limit, no cost.
+  LIMITS: 2 documents, 49 questions, top 10 -> best 3 only; Hit gains are small (max headroom 5-6 questions).
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
@@ -645,7 +699,7 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
 - [ ] evals/chunking_demo.py still reads PDFs with pypdf (old reading) -> switch to read_pages(pdf, "fast")
 - [ ] Pin the other packages in requirements.txt (only docling + nltk have "==" now)
 - [ ] Embedding eval: script like evals/compare_rerankers.py, 10-20 HARD questions with known pages, compare models on Hit@3 + MRR
-- [ ] Reranker eval: questions were too easy (no rerank already 100%) -> write harder ones; check why bge-reranker-base was slow (~36 s/question) and missed the quantum question
+- [x] Reranker eval -> done in GOAL 4 (49 questions, 2 search models; bge-reranker-base was slow, probably partly from loading several models at once - not re-measured alone)
 - [ ] Read through utils/image_parsing.py code line by line
 - [ ] Image prompt: ask for approximate values of labeled data points (e.g. GPT-4 ~ 10^25 FLOP)
 - [ ] Frontend: show **bold** Markdown in answers instead of literal asterisks
@@ -657,4 +711,4 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
 - [x] Semantic max_chunk_size (1500) is bigger than MiniLM reads (~1000) -> fix 3: max size now comes from the embedding model
 - [x] (optional) Fix 4: 2 chart chunks still too long for MiniLM -> done as parsing Step 4 (real token counts, 0 cut off)
 - [x] Point 3: chunking fully tested (evals/chunking_eval.py + app check); notes written
-- [ ] Point 4: rerankers (Cohere vs open-source)
+- [x] Point 4: rerankers -> default = free ms-marco (DECISION 4)
