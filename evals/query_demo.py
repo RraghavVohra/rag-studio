@@ -19,6 +19,7 @@ import numpy as np
 
 from evals.bain_questions import PDF
 from evals.hybrid_demo import MODEL, embed_cached
+from utils.decomposition import small_questions, take_turns
 from utils.generation import Generator
 from utils.pipeline import PipelineConfig, chunk_pdf, make_embedder
 
@@ -46,22 +47,6 @@ Write it like the report, not like a chat. It is only used for searching, so a g
 def ask(client: Generator, instructions: str, question: str) -> str:
     response = client.client.responses.create(model=client.model_name, instructions=instructions, input=question)
     return response.output_text.strip()
-
-
-def small_questions(reply: str, question: str) -> list[str]:
-    """Keep only the "Q: " lines: the notebook also searched for the LLM's opening sentence."""
-    found = [line.strip()[2:].strip() for line in reply.splitlines() if line.strip().startswith("Q:")]
-    return found or [question]
-
-
-def take_turns(ranked_lists: list[list[int]], n: int) -> list[int]:
-    """Best chunk of every small question first, then every second best, ... without repeats."""
-    result = []
-    for same_place in zip(*ranked_lists):
-        for i in same_place:
-            if i not in result:
-                result.append(i)
-    return result[:n]
 
 
 def main() -> None:

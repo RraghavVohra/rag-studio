@@ -760,7 +760,7 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     TWO POSSIBLE FIXES to test: (a) leave contents pages out of the search, (b) decomposition for two-part questions.
     3 questions decide nothing -> needs new questions + a pass rule written first.
 
-## GOAL 7 - two-part questions: contents pages out / decomposition  (IN PROGRESS)
+## GOAL 7 - two-part questions: contents pages out / decomposition  (DONE 2026-12-28, both in the app)
   STEP 1 - 15 new two-part questions: evals/two_part_questions.py (T1-T15, two facts each, two different chapters)
     A script picked 15 random page pairs (seed 2028), the AI assistant wrote the questions, NO search was run.
     Check (python -m evals.two_part_questions): all 30 facts are on their page and complete inside a chunk.
@@ -808,7 +808,20 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     Older evals still read every page, so their saved results can be reproduced.
     CHECK (Fast, OpenAI): Bain 393 -> 378 chunks, book 1499 -> 1495, all other chunks identical = version A.
     LIMIT: Accurate mode finds only p.3 of Bain, not p.5, 23, 49: Docling makes them tables ("| title . . . | 22 |").
-  NEXT: add B (decomposition) to the app, with an on/off switch.
+  STEP 7 - B IS IN THE APP: switch "Split question" on the settings page, ON by default.
+    utils/decomposition.py (same prompt + take turns as in the test; the evals import it). RAGPipeline.ask: split ->
+      search + rerank per small question -> take turns (same number of chunks as before) -> LLM answers the ORIGINAL question.
+    Split call fails -> the original question is used. Chat: "Searched for: ..." in the sources when a question was split.
+    CHECK (real app code, OpenAI): passes the same number as the test, 10 of 15. The salespeople + programmers question
+      that failed before now gets both halves answered (p.57, p.74).
+    LIMIT 1: sometimes a one-part question is split: 1 of 18 tries ("robots problems"), + "What does ServiceTitan do?" once.
+      Prompt NOT changed: tuning needs a new test with new one-part questions and a rule written first.
+    LIMIT 2: with "Keep best" 1, only the first small question gets a chunk.
+    SEEN: "What does ServiceTitan do?" finds nothing useful with OpenAI search, also with the switch OFF (p.24, 29, 42);
+      BGE put p.32 first in goal 5. Not caused by goal 7.
+    BROWSER CHECK (by the user, 2 questions): salespeople + programmers (p.57, p.74) and Humain + Level 1 agents
+      (p.15, p.52): both halves right, "Searched for" is shown. The programmers half is correct but thin: the main
+      chapter on it (p.64) was not among the 3 chunks.
   VERSIONS TO COMPARE: app today / no contents pages / decomposition / both. The old 49 must not get worse.
 
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
@@ -829,6 +842,8 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
       on purpose: a long phrase can be split across two chunks and unfairly count as "not found".
 - [ ] evals/chunking_demo.py still reads PDFs with pypdf (old reading) -> switch to read_pages(pdf, "fast")
 - [ ] Contents page rule: also catch Docling tables (Accurate mode finds 1 of 4 on Bain). Low priority: A had no gain
+- [ ] Decomposition: test how often one-part questions are split and if it hurts (new questions, rule first)
+- [ ] Look into "What does ServiceTitan do?": exact name missed by OpenAI search, found by BGE
 - [ ] Pin the other packages in requirements.txt (only docling + nltk have "==" now)
 - [ ] Embedding eval: script like evals/compare_rerankers.py, 10-20 HARD questions with known pages, compare models on Hit@3 + MRR
 - [x] Reranker eval -> done in GOAL 4 (49 questions, 2 search models; bge-reranker-base was slow, probably partly from loading several models at once - not re-measured alone)

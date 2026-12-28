@@ -268,6 +268,7 @@ select { max-width: 100%; }
 /* Sources under an answer */
 .sources { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 .sources summary { cursor: pointer; font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.searched { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
 .sources ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .source { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
 .source-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }

@@ -111,6 +111,19 @@
             </div>
           </div>
 
+          <!-- Goal 7: one small LLM call splits "A, and B?" into two searches (two-part test: 5 -> 10 of 15) -->
+          <div class="row">
+            <div class="row-label">Split question<small>One search per part</small></div>
+            <div class="row-control">
+              <label class="switch">
+                <input type="checkbox" id="decompose" name="decompose" checked>
+                <span class="track" aria-hidden="true"></span>
+                <span class="sr-only">Split questions with several parts</span>
+              </label>
+              <span class="hint-inline">Helps two-part questions. Adds one small LLM call per question.</span>
+            </div>
+          </div>
+
           <div class="row">
             <div class="row-label">Retrieve<small>Chunks fetched from ChromaDB</small></div>
             <div class="row-control slider">

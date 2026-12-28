@@ -22,9 +22,9 @@ import numpy as np
 
 from evals.hybrid_demo import embed_cached
 from evals.hybrid_eval import BGE, EXPECTED, OPENAI, TOP_K, TOP_N, all_facts, load_documents
-from evals.query_demo import take_turns
 from evals.split_questions import load_small_questions
 from evals.two_part_questions import QUESTIONS as NEW_QUESTIONS
+from utils.decomposition import take_turns
 from utils.parsing import is_contents_page, read_pages
 from utils.pipeline import PipelineConfig, chunk_pdf, make_embedder
 from utils.reranking import CrossEncoderReranker

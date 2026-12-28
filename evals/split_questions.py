@@ -11,16 +11,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from evals.hybrid_eval import load_documents
-from evals.query_demo import ask, small_questions
+from evals.query_demo import ask
 from evals.two_part_questions import QUESTIONS as NEW_QUESTIONS
+from utils.decomposition import SPLIT_PROMPT, small_questions
 from utils.generation import Generator
 
 SAVED = Path("cache/two_part/small_questions.json")
-
-# Unlike query_demo, the prompt does not say what the document is about: the app must work for any PDF.
-SPLIT = """Split the user's question into 2 or 3 small questions. Each one must make sense on its own.
-If the question asks only one thing, do not split it: repeat it unchanged.
-Write every small question on its own line and start that line with "Q: "."""
 
 
 def all_questions() -> dict[str, str]:
@@ -49,7 +45,7 @@ def main() -> None:
     todo = [i for i, q in questions.items() if saved.get(i, {}).get("question") != q]
     llm = Generator()
     with ThreadPoolExecutor(max_workers=8) as pool:
-        replies = list(pool.map(lambda i: ask(llm, SPLIT, questions[i]), todo))
+        replies = list(pool.map(lambda i: ask(llm, SPLIT_PROMPT, questions[i]), todo))
     for id_, reply in zip(todo, replies):
         saved[id_] = {"question": questions[id_], "parts": small_questions(reply, questions[id_]), "reply": reply}
     SAVED.parent.mkdir(parents=True, exist_ok=True)

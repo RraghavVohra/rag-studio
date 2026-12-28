@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from utils.chunking import Chunk, character_chunking, page_chunking, recursive_chunking, semantic_chunking
+from utils.decomposition import split_question, take_turns
 from utils.embedding import LOCAL_MODELS, OpenAIEmbedder, SentenceTransformerEmbedder, embed_chunks
 from utils.generation import Generator
 from utils.parsing import is_contents_page, read_pages
@@ -53,6 +54,10 @@ class EmbeddingConfig(BaseModel):
     ] = "text-embedding-3-small"
 
 
+class DecompositionConfig(BaseModel):
+    enabled: bool = True   # goal 7, decision 6: two-part questions 5 -> 10 of 15, normal questions unchanged
+
+
 class RetrievalConfig(BaseModel):
     top_k: int = Field(10, ge=1, le=50)
 
@@ -90,6 +95,7 @@ class PipelineConfig(BaseModel):
     images: ImagesConfig = Field(default_factory=ImagesConfig)
     chunking: ChunkingConfig = Field(default_factory=ChunkingConfig)
     embedding: EmbeddingConfig = Field(default_factory=EmbeddingConfig)
+    decomposition: DecompositionConfig = Field(default_factory=DecompositionConfig)
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     reranking: RerankingConfig = Field(default_factory=RerankingConfig)
     generation: GenerationConfig = Field(default_factory=GenerationConfig)
@@ -205,7 +211,7 @@ def chunk_documents(pdf_paths: list[str | Path], config: PipelineConfig, embedde
 # RAGPipeline: one object = one configured pipeline, ready to answer questions
 #
 #   build(pdfs):    PDFs -> chunks -> vectors -> ChromaDB          (done once)
-#   ask(question):  question -> retrieve -> rerank -> LLM answer   (done per question)
+#   ask(question):  question -> split -> retrieve -> rerank -> LLM answer   (done per question)
 # ---------------------------------------------------------------------------
 
 EMBED_BATCH_SIZE = 100   # embed 100 chunks per API call (big documents would exceed OpenAI's request limit)
@@ -255,12 +261,23 @@ class RAGPipeline:
 
     def ask(self, question: str) -> dict:
         """Answer a question. Returns the answer AND the chunks it was based on."""
-        chunks = self.retriever.retrieve(question)              # 1. fast vector search
-        if self.reranker:
-            chunks = self.reranker.rerank(question, chunks)     # 2. (optional) re-score, keep the best
-        answer = self.generator.generate(question, chunks)      # 3. LLM writes the answer
+        # 1. (optional) split a question with several parts; one part -> just the question itself
+        searches = split_question(self.generator, question) if self.config.decomposition.enabled else [question]
+        chunks = self.find_chunks(searches)                     # 2. search + rerank
+        answer = self.generator.generate(question, chunks)      # 3. LLM answers the ORIGINAL question
 
-        return {"answer": answer, "sources": [to_source(chunk) for chunk in chunks]}
+        return {"answer": answer, "sources": [to_source(chunk) for chunk in chunks], "searches": searches}
+
+    def find_chunks(self, searches: list[str]) -> list[Chunk]:
+        """Best chunks for every search text; several searches take turns, so the LLM never gets more chunks."""
+        ranked = []
+        for text in searches:
+            chunks = self.retriever.retrieve(text)              # fast vector search
+            if self.reranker:
+                chunks = self.reranker.rerank(text, chunks)     # (optional) re-score, keep the best
+            ranked.append(chunks)
+        limit = max(len(chunks) for chunks in ranked)           # same number of chunks as with one search
+        return take_turns(ranked, limit, key=lambda c: (c.metadata["source"], c.metadata["chunk_id"]))
 
 
 def to_source(chunk: Chunk) -> dict:

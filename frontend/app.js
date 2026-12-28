@@ -34,7 +34,7 @@ const $ = (selector) => document.querySelector(selector);
 // ---------- 2. API ----------
 // Backend contract:
 //   POST /api/pipeline  form-data: files[], config (JSON)  -> { pipeline_id, num_chunks, documents, chunking }
-//   POST /api/chat      JSON: { pipeline_id, question }     -> { answer, sources: [{ source, page, text, score, rerank_score }] }
+//   POST /api/chat      JSON: { pipeline_id, question }     -> { answer, searches, sources: [{ source, page, text, score, rerank_score }] }
 const api = {
   async buildPipeline(files, config) {
     if (MOCK.build) return mockBuild(files);
@@ -122,6 +122,7 @@ function readConfig() {
       breakpoint_percentile: Number(data.get("breakpoint_percentile")),
     },
     embedding: { model: data.get("embedding") },
+    decomposition: { enabled: form.decompose.checked },
     retrieval: { top_k: Number(data.get("top_k")) },
     reranking: { enabled: form.rerank.checked, model: form.rerank_model.value, top_n: Number(data.get("top_n")) },
     generation: { model: data.get("llm") },
@@ -274,6 +275,7 @@ function renderSidebar() {
     ["Chunking", chunkingLabel(c.chunking)],
     ["Chunks", state.numChunks ?? "-"],
     ["Embedding", c.embedding.model],
+    ["Split question", c.decomposition.enabled ? "on" : "off"],
     ["Retrieve", `top ${c.retrieval.top_k}`],
     ["Rerank", c.reranking.enabled ? `${c.reranking.model} · best ${c.reranking.top_n}` : "off"],
     ["LLM", c.generation.model],
@@ -313,7 +315,7 @@ async function sendQuestion(text) {
 }
 
 // Turn "(page 5)" in the answer into a small citation chip, and list the sources below
-function answerHtml({ answer, sources = [] }) {
+function answerHtml({ answer, sources = [], searches = [] }) {
   const body = escapeHtml(answer)
     // "(page 5)", "(pages 5-6)" or "(pages 32, 21)" -> a small page badge
     .replace(/\(pages? (\d+(?:\s*[-–,]\s*\d+)*)\)/gi, (_, pages) => `<span class="cite">p. ${pages.replace(/\s*-\s*/g, "–")}</span>`)
@@ -330,8 +332,13 @@ function answerHtml({ answer, sources = [] }) {
       <p>${escapeHtml(truncate(s.text, 280))}</p>
     </li>`).join("");
 
+  // Only when the question was split: show the small questions the app searched with
+  const searchedBlock = searches.length > 1
+    ? `<p class="searched">Searched for: ${searches.map(escapeHtml).join(" · ")}</p>`
+    : "";
+
   const sourcesBlock = sources.length
-    ? `<details class="sources"><summary>${sources.length} source${sources.length > 1 ? "s" : ""}</summary><ol>${items}</ol></details>`
+    ? `<details class="sources"><summary>${sources.length} source${sources.length > 1 ? "s" : ""}</summary>${searchedBlock}<ol>${items}</ol></details>`
     : "";
 
   return `<div class="msg bot"><div class="avatar">◆</div><div class="bubble"><div class="answer">${body}</div>${sourcesBlock}</div></div>`;
