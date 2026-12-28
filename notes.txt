@@ -778,7 +778,37 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
       the 49 old, compared with the app without B (= with A if A was kept, else the app today).
     B alone is only reported. No changes to questions, prompts or rule after seeing the results.
     LIMIT: 3 of 15 is a sign, not proof.
-  NEXT: build the test, then run it once.
+  STEP 3 - CONTENTS PAGE RULE for version A (chosen by looking at page text only, no search run)
+    Remove a page if (1) its first line is just "Contents" / "Table of Contents", OR
+      (2) at least 3 lines look like "title . . . . 22" AND they are at least half of the lines on the page.
+    FOUND: Bain p.3, 5, 23, 49 (of 77 pages). Atomic Habits p.6 (of 282). No other page is removed.
+    WHY part (1): the book lists its chapters without page numbers, so part (2) alone missed p.6.
+    LIMIT: checked on 2 PDFs, Fast parsing only. Other layouts (no dots, no heading) can be missed.
+    User checked p.5 and p.23 by hand: only chapter titles.
+  STEP 4 - SMALL QUESTIONS for version B: python -m evals.split_questions  (64 small OpenAI calls, saved in cache/)
+    Saved once -> every run uses the same small questions. No search run. Prompt fixed before seeing results.
+    Choices: (1) the prompt does NOT say what the document is about (the app takes any PDF); (2) only 1 small question
+      = search with the original; (3) each small question: own top 10 + own reranking, then they take turns (3 chunks).
+    RESULT: all 15 new questions split into 2. Of the 49 old: 6 split (R9, R14, A5, A6, B10, B17), 43 unchanged.
+    HONEST: our new questions all say "..., and ..." = easy to split. Real questions are messier -> B may look too good.
+  STEP 5 RESULT - python -m evals.two_part_eval --embedder text-embedding-3-small  (OpenAI, run by the user, decides)
+      version   new (15)   old (49)      (questions with ALL facts in the 3 chunks)
+      today         5         41         <- 41 = goal 4, so the test is built correctly
+      A             5         41
+      B            10         41
+      A+B          10         41
+    B fixed T5, T7, T8, T10, T15 and broke nothing. A fixed nothing and broke nothing.
+  DECISION 6: KEEP A (rule: no worse, +0 / +0) and KEEP B (rule: needed +3 new, got +5; old +0).
+    HONEST: A shows NO measured gain, it passed only because it is free and harmless. The gain comes from B.
+    5 of the 15 still fail with A+B. Only 15 questions, 1 document, easy-to-split wording.
+  FREE BGE SEARCH (only reported, same command without --embedder): today 3 / 40, A 3 / 40, B 9 / 40, A+B 9 / 40.
+    Same picture: B +6 new (fixed 7, BROKE 1: T2), old +0; A changes nothing. CHECK 40 = goal 4.
+  STEP 6 - A IS IN THE APP: contents pages are left out when a PDF is indexed (index old PDFs again).
+    is_contents_page in utils/parsing.py (the test uses the same function); chunk_documents in utils/pipeline.py.
+    Older evals still read every page, so their saved results can be reproduced.
+    CHECK (Fast, OpenAI): Bain 393 -> 378 chunks, book 1499 -> 1495, all other chunks identical = version A.
+    LIMIT: Accurate mode finds only p.3 of Bain, not p.5, 23, 49: Docling makes them tables ("| title . . . | 22 |").
+  NEXT: add B (decomposition) to the app, with an on/off switch.
   VERSIONS TO COMPARE: app today / no contents pages / decomposition / both. The old 49 must not get worse.
 
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
@@ -798,6 +828,7 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
       answers with an AI judge (e.g. RAGAS: faithfulness, completeness). The retrieval test uses short exact phrases
       on purpose: a long phrase can be split across two chunks and unfairly count as "not found".
 - [ ] evals/chunking_demo.py still reads PDFs with pypdf (old reading) -> switch to read_pages(pdf, "fast")
+- [ ] Contents page rule: also catch Docling tables (Accurate mode finds 1 of 4 on Bain). Low priority: A had no gain
 - [ ] Pin the other packages in requirements.txt (only docling + nltk have "==" now)
 - [ ] Embedding eval: script like evals/compare_rerankers.py, 10-20 HARD questions with known pages, compare models on Hit@3 + MRR
 - [x] Reranker eval -> done in GOAL 4 (49 questions, 2 search models; bge-reranker-base was slow, probably partly from loading several models at once - not re-measured alone)

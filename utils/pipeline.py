@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from utils.chunking import Chunk, character_chunking, page_chunking, recursive_chunking, semantic_chunking
 from utils.embedding import LOCAL_MODELS, OpenAIEmbedder, SentenceTransformerEmbedder, embed_chunks
 from utils.generation import Generator
-from utils.parsing import read_pages
+from utils.parsing import is_contents_page, read_pages
 from utils.reranking import make_reranker
 from utils.retrieval import Retriever
 from utils.vector_store import VectorStore
@@ -146,8 +146,10 @@ def split_pages(pages: list[Chunk], chunking: ChunkingConfig, embedder) -> list[
     return chunks
 
 
-def chunk_pdf(pdf_path: str | Path, config: PipelineConfig, embedder) -> list[Chunk]:
-    """Split ONE PDF into chunks: text chunks (chosen strategy) + figure chunks (if image parsing is on)."""
+def chunk_pdf(pdf_path: str | Path, config: PipelineConfig, embedder, skip_contents: bool = False) -> list[Chunk]:
+    """Split ONE PDF into chunks: text chunks (chosen strategy) + figure chunks (if image parsing is on).
+    skip_contents: leave out contents pages. The app does (chunk_documents); the older evals keep every page,
+    so their saved results can still be reproduced."""
     # STEP 1 (document parsing): clean text per page, the USER picks how (config.parsing.mode):
     #   before    : pages = page_chunking(str(pdf_path))  -> raw pypdf text, page numbers + headers glued into every page
     #   "fast"    : PyMuPDF + 5 general cleaning rules (repeated headers/footers, page numbers, broken words, ...)
@@ -175,6 +177,12 @@ def chunk_pdf(pdf_path: str | Path, config: PipelineConfig, embedder) -> list[Ch
 
         pages = sorted(pages + scanned_pages, key=lambda p: p.metadata["page"])   # scanned text joins normal text
 
+    if skip_contents:
+        contents = [p.metadata["page"] for p in pages if is_contents_page(p.text)]
+        if 0 < len(contents) < len(pages):   # never leave a PDF without any page
+            print(f"[parsing] {Path(pdf_path).name}: contents pages left out: {contents}")
+            pages = [p for p in pages if p.metadata["page"] not in contents]
+
     chunks = split_pages(pages, config.chunking, embedder)
     chunks += figures   # figure descriptions are kept whole: splitting a table in half helps nobody
 
@@ -189,7 +197,7 @@ def chunk_documents(pdf_paths: list[str | Path], config: PipelineConfig, embedde
     """Chunk several PDFs and return all chunks in one list."""
     all_chunks = []
     for path in pdf_paths:
-        all_chunks.extend(chunk_pdf(path, config, embedder))
+        all_chunks.extend(chunk_pdf(path, config, embedder, skip_contents=True))
     return all_chunks
 
 

@@ -224,6 +224,21 @@ def removed_blocks(document) -> list[tuple[int, str]]:
 
 
 # ===========================================================================
+# Contents pages (goal 7): chapter titles + page numbers, no facts. They match many questions but answer none.
+# ===========================================================================
+
+ENTRY = re.compile(r"\S.*?(?:\s*[.…·]){2,}\s*\d{1,4}$")            # "Quantum Computing . . . . 41"
+HEADING = re.compile(r"(table of )?contents$", re.IGNORECASE)
+
+
+def is_contents_page(text: str) -> bool:
+    """First line is just "Contents", or at least 3 entries that make up at least half of the lines."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    entries = sum(bool(ENTRY.match(line)) for line in lines)
+    return bool(lines) and (bool(HEADING.match(lines[0])) or (entries >= 3 and entries * 2 >= len(lines)))
+
+
+# ===========================================================================
 # The one function the pipeline calls
 # ===========================================================================
 
