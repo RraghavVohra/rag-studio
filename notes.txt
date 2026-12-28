@@ -680,6 +680,55 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     questions with a trial key would fail. ms-marco: no key, no limit, no cost.
   LIMITS: 2 documents, 49 questions, top 10 -> best 3 only; Hit gains are small (max headroom 5-6 questions).
 
+## GOAL 5 - hybrid search: dense + BM25  (TESTED, NOT ADDED - failed the rule set in advance)
+  WHY: dense search compares MEANING but can miss exact names, codes and numbers. BM25 compares exact WORDS.
+    A reranker only re-orders what search found; hybrid can find NEW chunks.
+    Room to improve (every fact in the top 10, of 49): OpenAI 48 (almost none), BGE small 43 (up to 6).
+  PLAN: 1 understand BM25, 2 demo, 3 RRF (merge the two lists), 4 test on the 49 questions with a rule written
+    first, 5 add to the app only if it passes.
+  STEP 1-2 DONE - python -m evals.bm25_demo (BM25 by hand, 3 tiny chunks, nothing to install)
+    3 rules: rare words count more / repeating a word helps less each time / long chunks get a small penalty.
+    "How many employees does Mistral have?" -> right chunk first (1.52 vs 0.53 vs 0).
+    "How large is the staff?" -> WRONG chunk first (1.86), only because of "is" and "the".
+  WEAKNESSES SEEN: (1) no synonyms (staff / employees), (2) common words ("is", "the") give points,
+    (3) "employee" does not match "employees" -> chunk B drops from 0.53 to 0.
+  STEP 3 DONE - python -m evals.hybrid_demo "your question"  (Bain, 386 chunks, BGE small + BM25 + RRF, free)
+    RRF: ignore the scores (different scales), use positions: 1 / (60 + position) from each list, added up.
+    Questions here are NEW ones, not the 49 test questions (don't look at the exam before the rule is written).
+    FIX 1 - common words: BM25 ranked chunks by "what", "does", "about", "say" -> junk results
+      -> a general stop-word list (grammar words only, not picked from our questions).
+    FIX 2 - vectors are saved to cache/hybrid_demo after every 64 chunks: the first version saved only at the end,
+      so a stopped run lost everything. First run ~2 min, later ~1 min (mostly loading; only 1.5 GB RAM was free).
+    SEEN - ServiceTitan (exact name): dense AND BM25 both put p.32 first -> hybrid adds nothing there.
+    SEEN - RRF can HURT: "Why are people worried about robots at work?" -> chunk 131 (HubSpot, off-topic; dense #9 +
+      BM25 #10) beats chunk 191 (robots; dense #2 only): 1/69 + 1/70 = 0.0288 > 1/62 = 0.0161.
+      Two weak votes beat one strong vote -> the reranker after it has to clean this up.
+    So far NO proof that hybrid helps - only step 4 (49 questions) can show that.
+    STILL OPEN: "employee" does not match "employees" (cutting words to their root).
+  STEP 4 - THE RULE (agreed with the user and saved BEFORE the test was built or run)
+    Compare: dense top 10 -> ms-marco -> best 3   vs   dense 10 + BM25 10, RRF, merged top 10 -> ms-marco -> best 3.
+    Same 49 questions, same chunks (recursive 100/30, Fast parsing). Score = Full@3 (ALL facts in the best 3).
+    Hybrid goes into the app only if BOTH are true (compared with the dense row of the same run):
+      (1) free BGE small search: hybrid >= dense + 3   (dense was 40 in goal 4 -> 43 or more)
+      (2) OpenAI search:         hybrid >= dense - 1   (dense was 41 in goal 4 -> 40 or more)
+    One of them fails -> NOT added. Settings fixed now, not tuned after: RRF 60, k1 1.5, b 0.75, the general
+    stop-word list, words cut to their root (Snowball stemmer: employee = employees).
+    CHECK: dense must give about 40 / 41 again; if not, the test itself is wrong -> fix that first.
+  STEP 4 RESULT - python -m evals.hybrid_eval  (BGE small, run by the user)
+                 in the best 3 (Full@3)        in the top 10
+               Bain (22)  Book (27)  TOTAL        TOTAL
+      dense       19         21       40           43       <- 40 = goal 4, so the test is built correctly
+      hybrid      20         21       41           43
+    hybrid fixed R22, broke nothing.  Rule (1): +1, needed +3 -> FAIL.
+  DECISION 5: hybrid search is NOT added to the app (rule: BOTH parts must pass). The app stays dense -> ms-marco.
+    The OpenAI run was not needed: it could not change the decision.
+    WHY no real gain: BM25 did not raise the number of questions with every fact in the top 10 (43 = 43).
+    HONEST: hybrid did no harm here, but +1 of 49 is noise. This does not prove hybrid is useless in general:
+      only 2 documents of normal prose. Documents full of codes, part numbers or IDs could give another result.
+    Not tried: other weights / RRF values / bigger candidate lists - tuning until the same 49 questions pass
+      would be overfitting to our exam.
+    KEPT (change nothing in the app): evals/bm25_demo.py, hybrid_demo.py, hybrid_eval.py.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
