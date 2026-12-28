@@ -316,7 +316,7 @@ async function sendQuestion(text) {
 
 // Turn "(page 5)" in the answer into a small citation chip, and list the sources below
 function answerHtml({ answer, sources = [], searches = [] }) {
-  const body = escapeHtml(answer)
+  const body = boldHtml(escapeHtml(answer))
     // "(page 5)", "(pages 5-6)" or "(pages 32, 21)" -> a small page badge
     .replace(/\(pages? (\d+(?:\s*[-–,]\s*\d+)*)\)/gi, (_, pages) => `<span class="cite">p. ${pages.replace(/\s*-\s*/g, "–")}</span>`)
     .replace(/\n/g, "<br>");
@@ -329,7 +329,7 @@ function answerHtml({ answer, sources = [], searches = [] }) {
         ${scoreHtml("vector", s.score)}
         ${scoreHtml("rerank", s.rerank_score)}
       </div>
-      <p>${escapeHtml(truncate(s.text, 280))}</p>
+      <p>${boldHtml(escapeHtml(truncate(s.text, 280)))}</p>
     </li>`).join("");
 
   // Only when the question was split: show the small questions the app searched with
@@ -376,6 +376,11 @@ function escapeHtml(text) {
   return String(text)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// The LLM writes **bold** (Markdown) -> real bold text. Only use on text that went through escapeHtml first.
+function boldHtml(safeText) {
+  return safeText.replace(/\*\*(\S(?:[^\n]*?\S)?)\*\*/g, "<strong>$1</strong>");
 }
 
 // Sidebar text for the chunking row, e.g. "recursive · 100/30 tokens" or "semantic · p90"

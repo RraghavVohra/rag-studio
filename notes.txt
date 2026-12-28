@@ -863,7 +863,7 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
 - [x] Reranker eval -> done in GOAL 4 (49 questions, 2 search models; bge-reranker-base was slow, probably partly from loading several models at once - not re-measured alone)
 - [ ] Read through utils/image_parsing.py code line by line
 - [ ] Image prompt: ask for approximate values of labeled data points (e.g. GPT-4 ~ 10^25 FLOP)
-- [ ] Frontend: show **bold** Markdown in answers instead of literal asterisks
+- [x] Frontend: show **bold** Markdown in answers instead of literal asterisks -> boldHtml in frontend/app.js (answers + source previews)
 - [x] Commit points 1-4 (pushed to main as 1f47072)
 - [x] Add vector_store/ to .gitignore (ChromaDB data folder)
 - [x] Cleaning step before chunking: remove repeated page headers/footers -> done in parsing Step 1 (Fast mode rules 2-3; Accurate = Docling furniture). TOC still gets indexed.
