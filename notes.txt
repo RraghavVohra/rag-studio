@@ -729,6 +729,58 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
       would be overfitting to our exam.
     KEPT (change nothing in the app): evals/bm25_demo.py, hybrid_demo.py, hybrid_eval.py.
 
+## GOAL 6 - answer quality: are the final answers good?  (PARKED 2026-12-28 - idea only, nothing built)
+  WHY: goals 3-5 checked if the right text REACHES the LLM. Nobody checked what the LLM WRITES with it.
+  IDEA: user writes an ideal answer -> the app answers -> a second LLM (judge) gives marks for:
+    Correct (nothing wrong) / Complete (every point covered) / Faithful (everything comes from the chunks).
+  JUDGE CHECK: the user marks some answers by hand first; if the judge often disagrees, fix the judge before using it.
+  TO TEST: utils/generation.py tells the LLM "Keep the answer short and clear" -> short vs detailed instructions
+    (user's idea: more elaborate answers). Write the pass rule BEFORE the test.
+  FIRST STEP WHEN WE RESUME: user picks ONE Bain question and writes its ideal answer (2-4 sentences + page).
+
+## STUDY - query enhancement: change the QUESTION before searching  (practice only, app unchanged)
+  EXPANSION: question + extra words. For short, vague questions. Danger: wrong words (query drift).
+  DECOMPOSITION: split into small questions, one search each. For multi-part questions. Danger: more calls, slower.
+  HYDE: search with a guessed answer, then throw the guess away. For different wording. Danger: guess on wrong topic.
+  MISTAKES IN THE COURSE NOTEBOOKS, avoided in our demo:
+    - LLM not told the topic: "CrewAI agents?" became airline crews -> our prompts say what the document is about.
+    - AND / OR in the expanded query: dense search does not follow them -> plain words only.
+    - every line treated as a small question, also the LLM's opening sentence -> we keep only lines starting "Q: ".
+  DEMO: python -m evals.query_demo "your question"  (3 small OpenAI calls, free BGE search, no reranker)
+  SEEN (1 run, 1 question: AI and salespeople + programmers): PLAIN best 3 = all sales, nothing on programmers.
+    DECOMPOSITION added p.69 and HYDE added p.64 (software). EXPANSION added only the contents page (p.3).
+  SEEN (run by the user: "robots problems", short + vague): EXPANSION best: p.38 "aren't ready for prime time yet",
+    autonomy gap. PLAIN = contents page + off-topic p.67 (software) + p.40. DECOMPOSITION = same as PLAIN (nothing to
+    split). HYDE put the off-topic p.67 first.
+    Two questions prove nothing; the LLM's words can also change between runs.
+  SEEN IN THE REAL APP (default settings, run by the user, 3 questions):
+    "robots problems" and "data center power" (vague) -> on-topic answers without any query enhancement.
+    salespeople + programmers (two-part) -> PROBLEM: "Programmers: I couldn't find this in the document", but p.64 has it.
+      2 of the 3 chunks sent to the LLM were CONTENTS pages (p.3, p.49): chapter titles, no facts.
+    TWO POSSIBLE FIXES to test: (a) leave contents pages out of the search, (b) decomposition for two-part questions.
+    3 questions decide nothing -> needs new questions + a pass rule written first.
+
+## GOAL 7 - two-part questions: contents pages out / decomposition  (IN PROGRESS)
+  STEP 1 - 15 new two-part questions: evals/two_part_questions.py (T1-T15, two facts each, two different chapters)
+    A script picked 15 random page pairs (seed 2028), the AI assistant wrote the questions, NO search was run.
+    Check (python -m evals.two_part_questions): all 30 facts are on their page and complete inside a chunk.
+    HONEST: written by the assistant, not the user (bias risk); only 15 questions, 1 document.
+  FIX (found by the user, checking T9 by hand): the answer had only the 1st of 4 things (p.41), so a cut-off chunk
+    would have passed. All 30 answers re-read: same mistake in T2, T6, T15. Now the FULL answer is needed in
+    T2, T6, T9, T15. Questions unchanged. Check again: 15 questions, 0 problems. Still no search run.
+    Also too EASY: T1 (p.53, p.55 name the protocol, not Anthropic) and T11 (p.46 is only a survey) -> made stricter.
+    LESSON: the script checks that the words are on the page, not that the answer is complete -> a human must read it.
+  STEP 2 - PASS RULE (written 2026-12-28, BEFORE any search on T1-T15; the 15 questions are FROZEN from now on)
+    PASS = all facts of the question are in the 3 chunks sent to the LLM. Every version sends 3 chunks.
+    Decided on the app default search model (OpenAI); free BGE is only reported.
+    A (no contents pages, free): KEEP if it passes at least as many as the app today, on the 15 new AND the 49 old.
+    B (decomposition, 1 extra LLM call per question): KEEP if it passes at least 3 MORE of the 15 new AND no fewer of
+      the 49 old, compared with the app without B (= with A if A was kept, else the app today).
+    B alone is only reported. No changes to questions, prompts or rule after seeing the results.
+    LIMIT: 3 of 15 is a sign, not proof.
+  NEXT: build the test, then run it once.
+  VERSIONS TO COMPARE: app today / no contents pages / decomposition / both. The old 49 must not get worse.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
@@ -742,7 +794,7 @@ STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
 - [x] 3c follow-up: run chunking_eval with OpenAI text-embedding-3-small -> default strategy now semantic 80
 - [x] Second eval question set on Atomic Habits -> done (3c-2): Part A 10 user questions + Part B 17 random-page
       questions, frozen before testing (gitignored). Result: semantic = recursive (tie) -> default now recursive 100/30.
-- [ ] Answer-quality test (later, after retrieval): write ELABORATE ideal answers (user's idea) and grade the LLM's
+- [ ] Answer-quality test (= GOAL 6, parked, see above): write ELABORATE ideal answers (user's idea) and grade the LLM's
       answers with an AI judge (e.g. RAGAS: faithfulness, completeness). The retrieval test uses short exact phrases
       on purpose: a long phrase can be split across two chunks and unfairly count as "not found".
 - [ ] evals/chunking_demo.py still reads PDFs with pypdf (old reading) -> switch to read_pages(pdf, "fast")
