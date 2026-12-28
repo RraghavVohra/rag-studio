@@ -824,6 +824,20 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
       chapter on it (p.64) was not among the 3 chunks.
   VERSIONS TO COMPARE: app today / no contents pages / decomposition / both. The old 49 must not get worse.
 
+## STUDY - multimodal RAG  (course: CLIP + picture to the LLM; practice only, app unchanged)
+  The app already does multimodal RAG another way (goal 1, "Images" switch): LLM describes the page picture -> text -> search.
+  CLIP = one vector space for pictures and text. NOT used, because:
+    - the notebook only takes image FILES out of the PDF: 12 of the 17 Bain pages with a figure title have none (drawn charts).
+    - CLIP reads 77 tokens, our chunks are 100. The notebook has 2 items and asks for the best 5 -> its search is not tested.
+  APP CHECK (by the user, multimodal_sample.pdf, Images on): "What does the chart show about revenue trends?" -> right,
+    figure chunk first. "Is the jump Q1-Q2 or Q2-Q3 bigger, by bar height?" -> "couldn't determine" (honest: the
+    description has no heights).
+  IDEA TRIED: also send the real page picture to the final LLM. Same question, 3 times each:
+    text only: 2x "couldn't determine", 1x wrong.   with picture: 3x WRONG ("Q2 to Q3 is bigger").
+    Truth, measured in pixels: bars 101 / 151 / 201 -> jumps 50 and 50 = equal.
+    Possible reason (not tested): the text says "exponential growth" in Q3, or the question suggests one must be bigger.
+  HONEST: 1 question on 1 toy chart decides nothing. It only shows that a picture does not guarantee a right answer.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
