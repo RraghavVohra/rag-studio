@@ -859,6 +859,36 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   STREAM = show the answer while it is written. BATCH = send many questions together.
   IDEAS: structured output for the AI judge (Goal 6); search as a tool = agentic RAG (after Goal 6); streaming (optional).
 
+## STUDY - LangGraph basics  (course: 6 notebooks + 5 PDFs, 5 lessons, app unchanged)
+  LESSON 1 - state, nodes, edges
+    LangGraph = draw the path between the steps, like a flowchart that really runs.
+    STATE = shared data every step can read and write.  NODE = one step, a normal Python function.
+    EDGE = "go here next".  CONDITIONAL EDGE = a fork, a function picks the path.  compile() = check, invoke() = run.
+    REMEMBER: what a node returns REPLACES the old value of that key. To keep the old text: old + new.
+    CAREFUL: the course PDF says "DAG" (no loops), but LangGraph allows loops, and agents need them.
+    Our app is a straight line (split -> search -> rerank -> answer), so it does not need LangGraph today.
+  LESSON 2 - chatbot, keeping old messages
+    REDUCER = the rule for how a new value joins the old one. No reducer: wipe and write. add_messages: add to the list.
+    messages: Annotated[list, add_messages] -> the node returns only the new reply, the old messages stay.
+    CAREFUL: this works during ONE run. To remember between runs: a checkpointer (InMemorySaver + thread_id).
+  LESSON 3 - three ways to write the state
+    TypedDict: state["name"], values NOT checked.  Dataclass: state.name, NOT checked.  Pydantic: state.name, CHECKED.
+    Course example, name = 123: TypedDict lets it in; Pydantic stops with "Input should be a valid string".
+    RULE: data from outside (user, web page) -> Pydantic. Data our own code makes -> dataclass or TypedDict is fine.
+    Our app: Pydantic for settings and ChatRequest (top_k 1 to 50, default 10; 100 = error, not cut to 50). Dataclass for Chunk.
+  LESSON 4 - tools and the router
+    TOOL = a normal Python function; the LLM reads its docstring to know what it does. bind_tools = "you may ask for these", runs nothing.
+    ToolNode = runs the requested tool.  tools_condition = the router: tool request -> tools, no request -> END.
+    The LLM DECIDES (asks for a tool or answers directly), the router only follows. "Hello" -> straight to END, no search.
+    CAREFUL: the course graph is llm -> tools -> END, so the user sees the RAW tool result, not a written answer (see lesson 5).
+  LESSON 5 - the missing arrow, many tools
+    FIX: add_edge("tools", "llm") instead of add_edge("tools", END) -> a loop: the LLM reads the result, then writes the answer.
+    One search = the LLM runs 2 TIMES: 1) asks for the tool, 2) reads the chunks and answers. (No tool needed = 1 time.)
+    The LLM may search again if the chunks are not enough; LangGraph has a step limit, so it cannot loop forever.
+    MANY TOOLS: the LLM picks by the descriptions (paper number -> arxiv, AI news -> tavily, machine learning -> wikipedia).
+    CAREFUL: right tool is not always right result: "Attention iss all you need" (typo) returned a different paper.
+  DECISION: app stays as it is, no LangGraph rewrite. PDF search as a tool (agentic RAG): only after goal 6 can measure it.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
