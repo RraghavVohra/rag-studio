@@ -889,6 +889,54 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     CAREFUL: right tool is not always right result: "Attention iss all you need" (typo) returned a different paper.
   DECISION: app stays as it is, no LangGraph rewrite. PDF search as a tool (agentic RAG): only after goal 6 can measure it.
 
+## STUDY - agents architecture (ReAct)  (course: 2 notebooks + 1 PDF + studio files, 6 lessons, app unchanged)
+  LESSON 1 - what ReAct is
+    ReAct = Reason + Act = the loop from LangGraph lesson 5 (tools -> back to the LLM).
+    ACT: the LLM asks for a tool, the code runs it.  OBSERVE: the result goes back to the LLM.
+    REASON: the LLM decides: another tool, or the answer.  Repeats until done.
+    COUNTING: the tool finds the chunks (Python code), NOT the LLM. Tools one after another: LLM runs = tool steps + 1.
+      "add 5 plus 5, then multiply by 3" = add, multiply, answer = 3 LLM runs.
+      wrong chunks, search again, right chunks = ask, ask again, answer = 3 LLM runs.
+    WHY IT COULD HELP US: the LLM can search again after wrong chunks; our app searches once.
+    CAREFUL: ReAct LETS the LLM check and retry, it does not guarantee it. Course output: asked for 10 news, got 5,
+      still said "top 10"; and it asked for add and multiply together, without waiting for the result of add.
+  LESSON 2 - ReAct in code (openai_agent.py)
+    4 parts: the tool (@tool def add), bind_tools, the router (should_continue), the arrows.
+    add_edge("tools", "agent") = the arrow back = the line that makes it ReAct. ("agent" is just the name of the LLM's node.)
+    ROUTER checks ONE thing: did the last message ask for a tool? yes -> "tools", no -> END. It never gives an answer or a number.
+      tools_condition (ready-made) does the same job as should_continue (hand-written).
+    "What is 2 plus 3?" -> "tools", then END = 2 LLM runs.   "Hello" -> END at once = 1 LLM run.
+    REMEMBER: having a tool does not mean using it, the LLM decides each time.
+  LESSON 3 - agent with memory
+    Without memory every invoke starts empty: "What is 5 plus 8" -> 13, then "Divide that by 5" -> it asks for the number.
+    FIX: a checkpointer saves the messages after each step: compile(checkpointer=MemorySaver()) + a thread_id in the config.
+    thread_id = one conversation. Same thread: it remembers (25 -> 50 -> 100). New thread: starts empty.
+    CAREFUL: MemorySaver is in RAM, a restart deletes it (real apps use a database). Long chats cost more: old messages are sent every time.
+    OUR APP: no chat memory, /api/chat gets only pipeline_id + question. "Tell me more about that" cannot work.
+      Possible later feature, test first.
+  LESSON 4 - streaming: updates vs values
+    invoke = wait, get everything at the end.  stream = get something after each step, while the graph runs.
+    updates = only what is NEW from that step.  values = the WHOLE state so far (old + new messages).
+    "chunk" here = a piece of the output, NOT a piece of a PDF.
+    "What is 2 plus 3?" (new chat): updates prints 3 times (LLM, tool, LLM);
+      values prints 4 times (1, 2, 3, 4 messages: question, tool request, 5, answer).
+    USE: updates to follow the steps ("searching...", "writing..."); values to find a bug.
+  LESSON 5 - streaming word by word: astream_events
+    updates/values give something after each STEP; astream_events also gives each small piece of the LLM's answer (token).
+    EVENT = a note "this just happened". on_chat_model_stream = a piece of the answer arrived. Keep only this one for a clean answer.
+    a = async: while waiting, the program can do other work.
+    Total time stays about the same, but the user reads the first words early, so it FEELS faster.
+    OUR APP: no streaming today. Nice extra for later, does not make the answers better.
+  LESSON 6 - debugging: LangGraph Studio + LangSmith
+    STUDIO = draws the graph, run it and watch each step live (langgraph dev; langgraph.json says where the agent is).
+    LANGSMITH = records every run: inputs, outputs, tools, time, tokens.
+    HOW TO READ A RUN: go in order, find the FIRST wrong step. It shows WHERE it broke, then look for WHY.
+      good request -> chunks about hiring -> wrong answer = the SEARCH failed first (chunking may be the reason, check separately).
+      A second search needs DIFFERENT words, the same words bring the same chunks.
+    CAREFUL: LangSmith is an online service, questions AND PDF chunks are sent to it. Never with Atomic Habits or private PDFs.
+    OUR APP: already returns the searches + the sources with scores, enough for now.
+  DECISION: app unchanged. Agentic RAG only after goal 6 can measure it. Later ideas: chat memory, streaming.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
