@@ -838,6 +838,27 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     Possible reason (not tested): the text says "exponential growth" in Q3, or the question suggests one must be bigger.
   HONEST: 1 question on 1 toy chart decides nothing. It only shows that a picture does not guarantee a right answer.
 
+## STUDY - AI agents vs agentic AI  (course PDFs, theory only, app unchanged)
+  ASK "who decides the next step?":  the code -> WORKFLOW.  one LLM -> AI AGENT.  several agents, one goal -> AGENTIC AI.
+  The LLM is the brain, tools (search, database, API) are the hands. The names are not fully standard -> say what you mean.
+  CAREFUL with the course notes: "agents follow predefined rules" is what many engineers call a workflow;
+    "learns over time" is not automatic, someone has to build it (saved feedback, memory).
+  OUR APP = a workflow: split -> search -> rerank -> answer, always in this order. Cheaper, faster, easier to test.
+  AGENTIC RAG (idea, not built): the LLM checks the chunks and searches again with other words if they don't answer the
+    question. Could help "What does ServiceTitan do?". Costs more calls and time -> only with new questions + a rule first.
+
+## STUDY - LangChain V1  (course: 6 notebooks, theory only, app unchanged)
+  LangChain = a toolbox of ready parts for LLM apps. Our app does not use it, it calls OpenAI directly. No rewrite planned.
+  TOOL LOOP: Human asks -> AI message ASKS for a tool (name + inputs) -> the CODE runs it -> Tool message brings the
+    result back -> AI message with the answer. create_agent = LLM + tools + this loop, repeated if needed.
+  REMEMBER: in an agent the LLM DECIDES, the code RUNS. In our app (a workflow) the code decides AND runs.
+  MESSAGES: System = rules, Human = user, AI = reply or tool request, Tool = a tool's result.
+  STRUCTURED OUTPUT = the LLM fills in a fixed form. The form can be neat and the facts wrong
+    (course output: Tom Hardy as "Bane" in Inception, he played Eames).
+  MIDDLEWARE = extra steps in the agent's loop (summarize a long chat, ask a human before a risky tool).
+  STREAM = show the answer while it is written. BATCH = send many questions together.
+  IDEAS: structured output for the AI judge (Goal 6); search as a tool = agentic RAG (after Goal 6); streaming (optional).
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
