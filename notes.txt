@@ -937,6 +937,63 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     OUR APP: already returns the searches + the sources with scores, enough for now.
   DECISION: app unchanged. Agentic RAG only after goal 6 can measure it. Later ideas: chat memory, streaming.
 
+## STUDY - agentic RAG  (course: 3 notebooks + 1 PDF, 5 lessons, app unchanged)
+  LESSON 1 - traditional RAG vs agentic RAG
+    TRADITIONAL: fixed steps: always search -> answer. One chance, nobody checks if the chunks are useful.
+    AGENTIC: the LLM decides: search or not? where? are the chunks relevant? if not: rewrite the question, search again.
+    "Hello": the reply may look the same, but traditional SEARCHES FIRST (wasted), agentic can answer without searching.
+    3 WRONG CHUNKS: traditional still sends them to the LLM -> "I don't know" or a wrong answer.
+      agentic: the check says "no" -> rewrite -> search again with different words.
+    COST: checking + rewriting = extra LLM runs = slower, more expensive. The checker is an LLM too, it can be wrong.
+    OUR APP: traditional RAG with upgrades (split + rerank). The reranker picks the BEST 3, it never says "all bad, search again".
+  LESSON 2 - basic RAG with LangGraph (1-agenticrag.ipynb)
+    STATE: question, retrieved_docs, answer.  NODES: retrieve_docs (no LLM), generate_answer (LLM).
+    ARROWS: START -> retriever -> responder -> END. LLM runs 1 time per question.
+    The notebook is called "Agentic RAG" but it is TRADITIONAL: no decision, no check, no arrow back.
+      Using LangGraph does not make it agentic, DECISIONS do.
+    COURSE OUTPUT "concept of agent loop": 4 chunks, one is only a list of references, none explains "agent loop".
+      Still a confident answer: "perception, decision-making, action" - "perception" is in none of the 4 chunks,
+      the LLM added it from its own knowledge. No check = nobody stops bad chunks.
+      A nice-sounding answer can be unsupported -> why goal 6 (answer quality) matters.
+  LESSON 3 - ReAct agent that searches documents (2-ReAct.ipynb, first half)
+    NEW: the document search becomes a TOOL: a function (question in, chunk text out) + name + description.
+    create_react_agent(llm, tools) builds the LLM node, tool node, router and the arrow back in one line.
+    WHO DECIDES TO SEARCH: lesson 2 = the CODE (always searches). Lesson 3 = the LLM (search or not, which tool).
+    HOW IT CHOOSES: by the tool's NAME + DESCRIPTION, it cannot see the code inside.
+    COURSE OUTPUT: a two-part question -> blog search for one part, (very likely) Wikipedia for the other.
+    CAREFUL: 1) still no separate check step: the LLM MAY search again, nothing forces it.
+      2) the tool returns only text, the page numbers are lost. Our app shows pages -> our tool must return text + page.
+  LESSON 4 - making tools for RAG agents (2-ReAct.ipynb, second half)
+    A tool = name + description + function. One "tool maker" function (file, name, description) makes many search tools.
+    In our app this could be one tool per PDF.
+    TWO TOOLS WITH THE SAME DESCRIPTION: the LLM cannot tell them apart, it guesses -> say WHAT is inside each document.
+    COURSE OUTPUT: 4 tools, it picked the 2 right ones (InternalResearchNotes, ArxivSearch).
+      Checked against research_notes.txt: numbers correct (92.4%, 87%), but "Solutions tried" (Reformer) became "addressed".
+      ArXiv brought nothing useful: it said so honestly, but searched only once. It COULD retry, nothing forced it.
+  LESSON 5 - the full Agentic RAG project (1-AgenticRAG (1).ipynb)
+    2 search tools (LangGraph pages, LangChain pages).
+    NODES: agent (LLM), retrieve (no LLM), rewrite (LLM), generate (LLM).  CHECK = grade_documents, a router that uses the LLM.
+    ARROWS: agent -> retrieve or END;  retrieve -> CHECK;  yes -> generate -> END;  no -> rewrite -> agent (searches again).
+    NEW vs lessons 3-4: after every search the check ALWAYS runs, the agent cannot skip it.
+    LLM RUNS: no search = 1.  good chunks first time = 3 (agent, check, generate).
+      one retry = 6 (agent, check no, rewrite, AGENT again, check yes, generate) -> double the cost and slower.
+    COURSE OUTPUT (3 questions):
+      "What is Langgraph?" -> right tool, relevant, answer.
+      "What is Langchain?" -> chunks mostly website menu text, the check still said "relevant" (its prompt accepts keywords).
+      "What is Machine learning?" -> no search, answered from the LLM's own knowledge. Risky in a PDF app: no pages behind it.
+    CAREFUL: the rewrite never ran in these 3 examples, so the course shows HOW it is built, not that it improves answers.
+      No retry limit of its own in the code (only LangGraph's step limit). Ours would need one, e.g. max 1-2 retries.
+  BONUS - Adaptive RAG (PDF pages 3-4)
+    IDEA: look at how hard the question is first, then pick a path (the part that picks = classifier / router):
+      "Hello" -> no search.  a simple question -> one search.  a many-part question -> many searches.
+      Not about the documents -> it can go to a web search.
+    SELF-CHECKS: 1) are the chunks relevant?  2) is the answer supported by the chunks (hallucination check)?
+      3) does the answer really answer the question?   If a check fails -> search again or rewrite.
+    vs LESSON 5: lesson 5 checks only the CHUNKS, adaptive also checks the ANSWER.
+    OUR APP: has a small piece of it: decomposition (simple = 1 search, two-part = several). It always searches, never checks its answer.
+  DECISION: app unchanged. A check + rewrite step only after goal 6 can measure if the answers get better,
+    because it costs more LLM runs and the course does not show that it helps.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
