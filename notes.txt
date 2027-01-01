@@ -1132,6 +1132,29 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   DECISION: app unchanged. No web search. The grader is an idea for later: it costs extra LLM runs on every question,
     so first goal 6 must be able to measure if the answers get better.
 
+## STUDY - adaptive RAG, the code  (course: 1 notebook, 1 lesson, app unchanged; the idea is in the agentic RAG study, BONUS)
+  PICTURE: hospital. Reception sends you to the right department, the results are checked before you go home.
+  PATH: router (LLM): about our documents? no -> web search.  yes -> retrieve 4 chunks -> grade each chunk (LLM).
+    -> write the answer (LLM) -> CHECK 1 -> CHECK 2 -> done.
+  CHECK 1: is the answer true to the chunks?  no -> write it again.
+  CHECK 2: does it answer the question?  no -> rewrite the question, search the documents.
+    WHY BOTH: chunk "The phone costs 500 euros and has a big battery", question "How much does it cost?"
+      "It costs 300 euros" -> fails check 1 (not true to the chunk).
+      "It has a big battery" -> true, but fails check 2 (not what was asked).
+  LLM RUNS when all goes well: web = 4 (route, answer, 2 checks).  documents, 4 chunks = 8 (+ 4 grades).  basic RAG = 1.
+  CRAG vs ADAPTIVE (easy to mix up, both can use the web):
+    CORRECTIVE corrects a mistake -> web AFTER searching, when ONE chunk is bad (backup plan).
+    ADAPTIVE adapts to the question -> web BEFORE searching, because of the topic (other road).
+      Later it only rewrites and searches the documents again when ALL chunks are bad. One good chunk -> it answers.
+    Grades yes, no, no, no: CRAG -> rewrite + web.  Adaptive -> keep the 1 good chunk, write the answer.
+  CAREFUL: 1) the router looks only at the TOPIC, not at how hard the question is (the PDF says it should).
+    2) BUG: the "not supported" path uses pprint, never imported -> it crashes exactly when it catches a bad answer.
+    3) no retry limit of its own. "Write it again" uses the same chunks and question -> easily the same bad answer.
+  COURSE OUTPUT: 2 runs, both passed every check. So the course never shows a check catching a bad answer.
+  LESSON LEARNED: a safety check that was never seen failing is not tested yet.
+  DECISION: app unchanged. No router (one job: the PDF) and no web search (see CRAG).
+    Checks 1 and 2 are what goal 6 should measure: is the answer true to the chunks, does it answer the question.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
