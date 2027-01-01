@@ -994,6 +994,63 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   DECISION: app unchanged. A check + rewrite step only after goal 6 can measure if the answers get better,
     because it costs more LLM runs and the course does not show that it helps.
 
+## STUDY - autonomous RAG  (course: 5 notebooks + 1 PDF, 6 lessons, app unchanged)
+  LESSON 1 - Chain of Thought (CoT) with RAG (3-COTRag.ipynb)
+    IDEA: think step by step and search between the thoughts: think -> search -> think -> search -> answer.
+    WHEN: search 2 needs the RESULT of search 1. "Which company grew the fastest, and what does it sell?"
+      -> the name must be found first. Two separate questions only need decomposition.
+    NOTEBOOK: planner (LLM) -> retriever (no LLM) -> responder (LLM) -> END. 2 LLM runs.
+    CAREFUL: 1) all steps are written BEFORE any search = by the course PDF this is decomposition, not real CoT.
+      2) every LINE of the plan becomes a search: asked for 2-3 steps, got 9, one was only a closing sentence.
+      3) up to 4 chunks per search (up to 36), repeats not removed. Our app: only the best 3 after rerank.
+  LESSON 2 - self-reflection (4-Selfreflection.ipynb)
+    IDEA: the LLM checks its own ANSWER: "complete and correct?" NO -> try again. (Agentic RAG lesson 5 checked the CHUNKS.)
+    ARROWS: retriever -> responder (LLM) -> reflector (LLM) -> YES: done.  NO: back to the retriever, max 2 attempts.
+    LLM RUNS: good first time = 2.  NO both times = 4.
+    COURSE OUTPUT: answer numbered 1, 3, 4, 5 (number 2 missing). The check said NO, but for a wrong reason:
+      it wanted BERT, GPT-3... from its own knowledge, it did not notice the gap.
+    CAREFUL: 1) the checker sees only question + answer, not the chunks -> it cannot check "supported by the document".
+        The course PDF shows it right: context + output go to the checker.
+      2) the retry uses the SAME question -> the SAME chunks come back. Fix: change the question (lesson 4).
+      3) limit reached = the answer goes out although the check said NO, without a warning.
+  LESSON 3 - query planning + decomposition (5-QueryPlanningdecomposition.ipynb)
+    IDEA: split a big question, one search per small question, one answer. Our app does this since goal 7.
+    vs CoT: decomposition = all small questions known at the start. CoT = the next one depends on the last answer.
+      "Who is the CEO of the company that made the most money, and where did they study?" = 3 steps, needs CoT.
+    COURSE OUTPUT: 2 topics became 3 questions, one was invented ("role of agent loops in video generation").
+      12 chunks, only 10 different, one repeat was a list of references.
+    OUR APP is more careful: a simple question stays whole, only "Q: " lines count, repeats removed, best 3 after rerank,
+      if the split fails it searches with the original question, tested on 15 two-part questions (5 -> 10 pass).
+      Still open: 5 of 15 fail, and it cannot do chains (CoT).
+  LESSON 4 - iterative retrieval + self-reflection (6-Iterativeretrieval.ipynb)
+    IDEA: lesson 2 + a REFINE step: answer refused -> write a better question -> search again. Max 2 attempts.
+    ARROWS: retrieve -> answer (LLM) -> reflect (LLM) -> YES: END.  NO: refine (LLM) -> retrieve.
+    LLM RUNS: good first time = 2.  one retry = 5 (answer, reflect no, refine, answer, reflect yes).
+    COURSE OUTPUT "agent loops and transformer-based systems?": 2nd attempt "Verified: True", but none of the 4 chunks
+      explains agent loops. The LLM filled the gap from its own knowledge ("usually refers to", "might involve").
+    CAREFUL: 1) the check does not see the chunks (like lesson 2) -> a nice long answer passes.
+      2) the whole refine reply was used as the search text, with its opening sentence and explanation.
+    RULE: searching again helps only if the answer IS in the document. If not: say "the document does not explain it".
+  LESSON 5 - answer synthesis from multiple sources (7-answersynthesis.ipynb)
+    IDEA: search several places, write ONE answer from all of them (synthesis = joining the pieces).
+    ARROWS: documents -> YouTube -> Wikipedia -> ArXiv -> synthesize (LLM) -> END. 1 LLM run.
+    GOOD: every part gets a label in the prompt ([Internal Docs], [Wikipedia]...).
+    CAREFUL: 1) always searches all 4, no decision. Better: each source = a tool with a clear description, the LLM picks.
+      2) ArXiv brought a whole paper about university scores on ResearchGate: off-topic, nobody checked.
+      3) the answer said more than the source: "evaluated" became "have shown effective results".
+      4) the answer does not say which fact is from which source. Our app shows sources + pages.
+      5) the YouTube source is fake text, only for the demo.
+  LESSON 6 - autonomous RAG summary (PDF pages 3-5)
+    IDEA: the system plans, searches, checks and retries on its own.
+    FLOW: question -> plan + split -> think (CoT) -> choose tools (ReAct) -> search -> write -> check -> good: END, not good: search again.
+    AGENTIC vs AUTONOMOUS: agentic = the LLM decides and uses tools, check + retry optional.
+      autonomous = plan, check and retry always built in. In real life the names are often mixed.
+    OUR APP HAS: planner (decomposition), retriever, synthesizer (from the PDF). NOT: tool selector, reflector, retry loop, memory.
+    CAREFUL: no notebook builds the full system. More steps = more LLM runs = slower, more expensive.
+    A CHECKER NEEDS 3 THINGS: question + answer + CHUNKS. Without the chunks it gives false confidence (lessons 2 and 4).
+  DECISION: app unchanged. If we add a checker later: give it the chunks, set a retry limit, and say honestly
+    "the document does not explain it". Only after goal 6 can measure if the answers get better.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
