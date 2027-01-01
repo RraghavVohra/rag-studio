@@ -1102,6 +1102,36 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   DECISION: app unchanged. It has one job (answer from the PDF), more agents only mean more LLM runs, time and cost.
     In all 3 course examples the answer missed something from the document and nobody checked it -> goal 6 first.
 
+## STUDY - corrective RAG (CRAG)  (course: 1 notebook + 1 PDF, 2 lessons, app unchanged)
+  LESSON 1 - the idea (PDF + diagram)
+    PROBLEM: normal RAG trusts whatever the search brings. Bad chunks usually give a bad answer.
+    IDEA: check the chunks BEFORE the answer is written, and correct the search if something is bad.
+    STEPS: retrieve -> grade (LLM says yes/no for EACH chunk) -> any chunk bad?
+      no  -> write the answer.
+      yes -> throw the bad chunks away, rewrite the question, search the web, add the web results, write the answer.
+    PICTURE: check the vegetables from the fridge, throw the rotten ones away, buy from the shop, then cook.
+    RULE: ONE bad chunk is enough to go to the web. The good chunks stay.
+    COURSE RUN "What are the types of agent memory?": grades yes, yes, no, yes -> 3 kept + web results.
+    LLM RUNS (4 chunks): with a bad chunk = 6 (4 grades, rewrite, answer).  all good = 5 (4 grades, answer).
+      The web search is not an LLM run.
+    vs AGENTIC RAG: that one rewrites and searches the SAME documents again, can loop. CRAG goes to the web, once, no loop.
+    CAREFUL: only the chunks are checked. Nothing checks the web results or the final answer.
+  LESSON 2 - the code (2-CorrectiveRAG.ipynb)
+    NODES: retrieve (4 chunks) -> grade_documents (LLM, once per chunk) -> transform_query (LLM) -> web_search_node (Tavily)
+      -> generate (LLM). All chunks good: straight from grade_documents to generate.
+    WHO DECIDES: the LLM only gives the grades, simple code picks the route. Fixed path, no agent.
+    WRONG MESSAGE: it prints "ALL DOCUMENTS ARE NOT RELEVANT", but 3 of 4 were good. Right would be "at least one".
+      Don't trust a printed message, check what the code does.
+    COURSE OUTPUT: the answer names short-term and long-term memory, both were already in a good chunk.
+      The web results also had episodic, semantic, procedural, the answer left them out -> no visible gain from the web.
+  vs OUR APP: the reranker always passes on the best 3, even if all are poor. A grader can say "none is good".
+    Our prompt already says: if the context has no answer, say "I couldn't find this in the document."
+  WHY NO WEB SEARCH: 1) our promise is answers only from the PDF, with page numbers.  2) privacy, the question goes to Tavily.
+    3) nobody checks the web results.  4) "not in this document" is often what the user needs to know.
+    Good for a general assistant. Maybe later as a button, clearly marked "from the web".
+  DECISION: app unchanged. No web search. The grader is an idea for later: it costs extra LLM runs on every question,
+    so first goal 6 must be able to measure if the answers get better.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
