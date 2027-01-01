@@ -1051,6 +1051,57 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   DECISION: app unchanged. If we add a checker later: give it the chunks, set a retry limit, and say honestly
     "the document does not explain it". Only after goal 6 can measure if the answers get better.
 
+## STUDY - multi-agent RAG  (course: 1 notebook + 1 PDF, 4 lessons, app unchanged)
+  LESSON 1 - multi-agent network, the idea (PDF pages 1-2)
+    PROBLEM: one agent works well with a handful of tools, with many tools it gets less effective.
+    IDEA: divide the work. Several agents, each with its own job, prompt and tools.
+    NETWORK = no boss. Agents hand the work directly to each other, in both directions.
+    EXAMPLE (blog): question -> researcher <-> writer -> blog.
+      researcher: tools = retriever (own documents) + Tavily (web search).  writer: no tools, only writes.
+      A fact is missing -> the writer can send the work back to the researcher, no permission needed.
+    WHERE IS THE RAG: inside the researcher, the retriever is one of its tools.
+    LLM RUNS: 1 search = 3 (pick tool, report, blog).  2 searches one after the other = 4.  One single agent with 1 search = 2.
+    RULE: many agents only when one agent struggles. Our app has fixed steps and one job, it does not need them now.
+    CAREFUL: the notebook has a Tavily API key typed in the code. Keys belong in .env.
+  LESSON 2 - multi-agent network, the code (8-multiagent.ipynb, part 1)
+    AGENTS: both are ReAct agents. researcher: own notes + Tavily, "only research".  writer: tools=[], "only write a blog".
+    STOP RULE: if the last message contains the words FINAL ANSWER -> END, else -> the other agent.
+    COMMAND does two things: update = add my messages to the shared list, goto = who goes next.
+    TRAP: the code matches words, not the meaning. "I cannot give the FINAL ANSWER yet" also stops everything.
+      Better: the LLM chooses from fixed options (next agent or FINISH), like in the hierarchical part.
+    COURSE OUTPUT (blog on transformer variants in production): the notes name EfficientFormer and Reformer.
+      The blog opens with BERT, GPT, T5, EfficientFormer is only number 5, Reformer is missing.
+    CAREFUL: 1) nobody checks the blog. The PDF drawing has self-reflection after the writer, the code does not.
+      2) the researcher can also say FINAL ANSWER -> the writer never runs. Only the last message is printed,
+        without the agent's name, so we cannot see who wrote the blog.
+      3) the intro promises 3 agents + PDF support, the code has 2 agents + 1 text file.
+    LESSON LEARNED: more agents is not more truth. Somebody must compare the answer with the chunks.
+  LESSON 3 - supervisor (8-multiagent.ipynb, part 2)
+    IDEA: a boss, like a project manager. Agents talk only to the supervisor, never directly to each other.
+      The supervisor decides who goes next, when it is finished, and (in this notebook) writes the final answer.
+    TEAM: research agent (web search + own notes, no math) + math agent (add, multiply, divide).
+    LLM RUNS "list the variants, then 5 plus 10" = 7: boss -> researcher picks tool, reports -> boss -> math picks add, reports -> boss answers.
+      Only "5 plus 10" = 4: boss, math picks add, math reports 15, boss answers.
+    vs NETWORK: more control, but extra LLM runs for the boss.
+    COURSE OUTPUT: the chunks had number 1 (EfficientFormer) and 3 (Reformer), number 2 was missing.
+      The researcher renumbered them 1 and 2, the boss passed it on. Looks complete, is not.
+    LESSON LEARNED: a boss manages the work, it does not automatically check it.
+  LESSON 4 - hierarchical agents (PDF page 3, 8-multiagent.ipynb, part 3)
+    IDEA: too many workers for one boss -> teams. Each team has its own boss, one big boss on top (3 bosses, 5 workers here).
+      research team: search, web scraper.  writing team: writer, note taker, chart maker.
+      Workers report to their team boss, team bosses report to the big boss.
+    BETTER THAN PART 1: each boss picks from a fixed list (worker names or FINISH), no FINAL ANSWER trap.
+      Only the last message of a team goes up: less to read, but details can get lost.
+    LLM RUNS: at least 11, with one worker per team and one tool use each (own count from the code).
+    COURSE OUTPUT: 1) the notes tool prints a line when it runs, here nothing was printed -> the RAG was not used.
+        The report has BERT, GPT, Longformer..., but not EfficientFormer or Reformer from the notes.
+      2) the user only gets "document saved", not the text. It is in a temporary folder.
+    CAREFUL: the chart maker runs any Python code the LLM writes, directly on the computer (the notebook warns too).
+  WHICH ONE: one job, fixed steps = no agents (our app).  a few different workers = one supervisor.
+    many workers / big jobs = hierarchical.  network = flexible, but nobody is in control.
+  DECISION: app unchanged. It has one job (answer from the PDF), more agents only mean more LLM runs, time and cost.
+    In all 3 course examples the answer missed something from the document and nobody checked it -> goal 6 first.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
