@@ -1184,6 +1184,39 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   DECISION: app unchanged for now. Good candidate for the next goal: it fixes a problem users see today, and it can be
     tested like goal 7 (is the right page found?), without waiting for goal 6.
 
+## STUDY - Cache RAG / CAG with LangGraph  (course: 1 PDF, 1 notebook, app unchanged)
+  LESSON 1 - simple cache (cache_augment_generation.ipynb, part 1)
+    PICTURE: a teacher writes each question + answer in a notebook. Same question again -> read it from the notebook.
+    COURSE OUTPUT: "can you give me 500 words on langgraph?" -> 17.24 s, same text again -> 0.00 s.
+      "give me 500 words on langgraph?" -> 12.18 s: same meaning, other text, so not found.
+    DANGER: a cache also saves WRONG answers. Here the LLM called LangGraph a "language modeling" framework (wrong).
+  LESSON 2 - semantic cache (part 2): compares the MEANING of questions with embeddings
+    PATH: clean the question -> closest old question -> distance 0.45 or less: saved answer, no PDF search, no LLM.
+      Further away: search -> LLM answers -> save in the cache.
+    MEMORY belongs to one conversation (thread_id). The CACHE is shared by all conversations.
+    ALSO: the cache is in RAM only (lost after a restart), answers never expire (CACHE_TTL_SEC = 0),
+      and an answer from the cache shows "(cache)" instead of its sources.
+  LESSON 3 - the name is confusing
+    REAL CAG: put the WHOLE document into the LLM once, keep its internal work (KV cache), no search.
+      For small documents that rarely change.
+    THE COURSE CODE saves questions + answers = "semantic caching". "K-V pair" in the PDF = question -> answer.
+  MEASURED (10 pairs, all-MiniLM-L6-v2 on this computer, same distance as the notebook, limit 0.45; 3 pairs are the notebook's own)
+    WRONG answer reused:
+      0.095  Which companies use AI agents? / Which companies do not use AI agents?
+      0.139  What was the revenue in 2023? / What was the revenue in 2024?
+      0.376  How do I build a good habit? / How do I break a bad habit?
+      0.379  What are the benefits of AI in sales? / What are the risks of AI in sales?
+    RIGHT answer reused:
+      0.330  How does AI help salespeople? / In what ways does AI support sales teams?
+    SAME meaning, but missed:
+      0.877  What is this document about? / Give me a summary of this PDF
+      0.923  How do I build a good habit? / What is the way to start a new positive routine?
+    LEARNED: no limit works for these pairs. Two DIFFERENT questions (0.095, 0.139) are closer than two with the SAME meaning (0.330).
+    LIMITS: only a few pairs, chosen by hand, one model. Enough to show the danger, not how often it happens.
+  DECISION: no semantic cache in our app. A wrong answer that looks normal is worse than waiting a few seconds.
+  IF WE EVER ADD ONE: exact same question only, one cache per PDF + settings, save the pages with the answer,
+    and do it after the follow-up rewrite ("What should they do first?" means something else in every chat).
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
