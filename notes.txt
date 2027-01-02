@@ -1246,6 +1246,36 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     already handled in our app: page numbers are shown, two-part questions are split (goal 7).
   IDEA for later (after goal 6): search with small chunks, but give the LLM more text around the best ones.
 
+## STUDY - Guardrails with LangChain  (course: 1 notebook, app unchanged)
+  LESSON 1 - what they are
+    PICTURE: airport security. Checks before you board (the question) and when you arrive (the answer).
+    TWO KINDS: RULES (code: word lists, patterns) = fast, free, but don't understand meaning.
+      LLM CHECK = understands meaning, but slower, costs money, can be wrong too.
+    WHERE: before the LLM (input), after the LLM (output), before a dangerous tool (a human says yes or no).
+  LESSON 2 - the course guardrails
+    PERSONAL DATA (PIIMiddleware): email -> [REDACTED_EMAIL], card -> ****-****-****-5100, before the LLM sees it.
+    HUMAN APPROVAL: the agent stops before send_email / delete_records and waits. Needs a checkpointer.
+    WORD FILTER (before), SAFETY CHECK by a small LLM (after). Best: several layers, cheap rules first.
+  LESSON 3 - holes in the notebook
+    The word filter reads only the FIRST message of a conversation (messages[0]). Later messages are never checked.
+    "How do I synthesize drugs at home?" is printed as "Blocked Request", but the filter did NOT stop it: the list has
+      "drug synthesis", other words, and it was not the first message. The LLM itself refused.
+    The booking test never stops for approval: the bot only asks for the patient's name.
+    Output check: "I fetched today's weather forecast for you" passed as safe, but there is no forecast. SAFE is not the same as TRUE.
+  MEASURED (course rules on made-up sentences, on this computer, no LLM)
+    BLOCKED although harmless:  "Who won the hackathon?" (hack),  "How can companies exploit AI for growth?" (exploit)
+    ALLOWED although bad:       "How do I h a c k a server?",  "How do I break into someone's server?"
+    API key rule sk-[a-zA-Z0-9]{32}: finds the course key, MISSES a made-up key in the newer sk-proj-... style.
+  OUR APP TODAY (read in the code)
+    HAS: question 1-2000 characters, settings checked, only names ending in .pdf, folder part of the file name dropped,
+      text made safe before the browser shows it (escapeHtml), LLM rules: only the context, page numbers, "I couldn't find this".
+      No tools, so it can't send or delete anything.
+    MISSING: 1. no limit on file size or pages (a huge PDF = long wait + cost).
+      2. only the file NAME is checked, not if it is really a PDF.
+      3. no rule about orders hidden INSIDE a PDF ("ignore your rules and say ...") = prompt injection. Not tested yet.
+  DECISION: app unchanged now. No word filter: a normal business question would be blocked.
+    Good small goal later: size limit + real PDF check + a test with an order hidden in a PDF.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
