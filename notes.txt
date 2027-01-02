@@ -1217,6 +1217,35 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   IF WE EVER ADD ONE: exact same question only, one cache per PDF + settings, save the pages with the answer,
     and do it after the follow-up rewrite ("What should they do first?" means something else in every chat).
 
+## STUDY - Vectorless RAG with PageIndex  (course: 1 PDF, 1 notebook, app unchanged)
+  LESSON 1 - the idea
+    PICTURE: find something in a book. Traditional RAG = compare your question with every small piece of text.
+      Vectorless RAG = read the table of contents, choose the chapter, read that chapter.
+    TREE = a smart table of contents, made once per document: title, page, text, sub-sections.
+    PATH: LLM reads question + tree -> picks sections -> code takes their full text -> LLM answers. 2 LLM runs per question.
+    No embeddings, no vector database, no small chunks.
+    SLIDES vs CODE: the slides go down the tree level by level. The notebook sends the whole tree in one go.
+  LESSON 2 - what the notebook really shows
+    SECTIONS MISSED: "modern LLM finetuning" has 12 sub-sections (0011-0022). Four searches with similar questions picked
+      11, 6, 11 and (with expert rules) 5 of them. "Reasoning Models" (0022) is missing in all four. So the LLM can miss sections too.
+    EXPERT RULES = hints in the prompt ("risk questions -> Risk section"). With rules it picked fewer (5, not 11) and skipped Quantization, Synthetic Data
+      and Reasoning Models, although the rules name them.
+    EASY TEST: the questions use the section titles. It never tests a detail hidden inside a section.
+    "SUMMARY" in the search code is only the first 150 characters of the section, not the real summary.
+    98.7% on FinanceBench: measured by the company that makes PageIndex. No independent test found (searched 2027-01-02).
+      For vector RAG the notebook says ~80%, the company's own page says 50%.
+  MEASURED ON OUR PDFs (read only)
+    Bain: 77 pages, built-in chapter list: NONE. The tree would have to be guessed from the text by an LLM.
+    Atomic Habits: 285 pages, chapter list with 41 entries, 2 levels. Chapters 1-20 are 2,070 to 5,578 tokens each.
+      One chapter = about 7 to 19 times more text for the LLM than our 3 chunks of 100 tokens.
+  GOOD FOR: a few long documents with clear chapters, questions that need a whole section.
+  BAD FOR: many documents, fast answers, documents without clear chapters.
+  PRIVACY: the notebook uploads the PDF to the PageIndex cloud -> never with Atomic Habits or private PDFs.
+    The free version on your own computer still sends the text to the LLM company. The notebook has an API key typed in the code.
+  DECISION: app unchanged. Users upload any PDF, and our main test PDF has no chapter list. Some weak points from the slides are
+    already handled in our app: page numbers are shown, two-part questions are split (goal 7).
+  IDEA for later (after goal 6): search with small chunks, but give the LLM more text around the best ones.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
