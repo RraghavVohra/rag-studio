@@ -1276,6 +1276,35 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   DECISION: app unchanged now. No word filter: a normal business question would be blocked.
     Good small goal later: size limit + real PDF check + a test with an order hidden in a PDF.
 
+## STUDY - LLM Gateway with LiteLLM  (course: 1 notebook, app unchanged)
+  LESSON 1 - what it is
+    PICTURE: a travel agent. You ask one person, they book with airline A, or with B if A is cancelled, and keep the receipts.
+    GATEWAY = one layer between your app and many LLM companies (OpenAI, Anthropic, Google, Groq...).
+  LESSON 2 - what it does
+    ONE CODE for all: only the model name changes.   FALLBACK: model A fails -> model B answers.
+    COST: price of every call.   CACHE: same question again -> saved answer (1.45 s -> 0.002 s).
+    ROUTING: cheap model for easy tasks, strong model for hard ones.   LOGS: who asked what, how long, how much.
+  LESSON 3 - holes in the notebook
+    GUARDRAILS DON'T BLOCK: it prints "PROMPT INJECTION DETECTED" and then "Allowed": the question still went to the LLM.
+      Same for "hack". Detected is not the same as stopped.
+    LOG IS EMPTY: the output is [], but the text says you now have a full record of every call.
+    "COST-BASED ROUTING" uses simple-shuffle = random. 3 of 5 calls went to GPT-4o, the most expensive one.
+    LEAST-BUSY: 8 of 8 went to OpenAI. The calls ran one after the other, so nobody was ever busy.
+    What worked: fallback (Gemini account suspended -> gpt-4o-mini answered), one code for OpenAI and Groq, cost for OpenAI (Groq: n/a).
+  DANGERS
+    FALLBACK TO ANOTHER COMPANY sends your PDF text there too. And another model can answer differently: our tests were done with one model.
+    SECURITY: LiteLLM versions 1.82.7 and 1.82.8 on PyPI (March 2026) contained code that steals passwords and keys.
+      A news report names another bad version, 1.107.0 (date not found). A gateway sees ALL your API keys.
+      Source: docs.litellm.ai/blog/security-update-march-2026
+      Rule: never install it without a fixed version number that was checked first.
+  OUR APP TODAY (read in the code)
+    One LLM: gpt-5.6-luna (OpenAI). The openai package already tries 2 more times by itself when a call fails for a short time.
+    If splitting the question fails, the app uses the original question. If the answer fails, the user sees an error message.
+    WAIT LIMIT is the package default: up to 10 minutes per try. Too long for a chat.
+    No cost or token tracking.   No backup model.
+  DECISION: no gateway. We use one LLM company, so it adds a package and a risk but solves no problem we have.
+  IDEAS for later (small, no new package): a shorter wait limit, print the tokens of each answer.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
