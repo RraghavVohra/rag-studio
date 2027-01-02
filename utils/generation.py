@@ -66,11 +66,6 @@ class Generator:
             input=build_user_prompt(question, chunks),      # context + question
         )
         return response.output_text
-    
-# HERE I HAVE EXPLAINED OBJECT AND CLASS
-# raghav = Generator()
-# ans = raghav.generate(question, chunks)
-# print(ans)
 
 
 # ---------------------------------------------------------------------------

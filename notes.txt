@@ -1335,6 +1335,16 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     Answers (correct, relevant, grounded): NOT measured yet = goal 6.
   DECISION: no LangSmith. Goal 6 = our own small test with the same checks + "complete", marks checked by hand first.
 
+## GETTING READY FOR LINKEDIN  (2027-01-02)
+  CHECKED: no API keys in any commit, the Atomic Habits PDF was never uploaded, all code loads.
+  PROBLEM: the Bain PDF was on public GitHub. Its page 2 forbids publishing or copying it without written permission.
+  DONE: GitHub project set to private (user). PDF + 5 __pycache__ files no longer tracked, .gitignore: assets/*.pdf.
+    The PDF stays on this computer, the evals still need it there.
+  ADDED: README.md (what it does, measured results, how to run, known limits), .env.example, docs/settings.png.
+  STILL TO DO: remove the PDF from the OLD commits too (deleting a file keeps it in the history).
+    Tested on a copy: works, newest files identical. Backup: D:/Workspace/rag_proj_backup_2027-01-02.bundle (keep it private, the PDF is in it).
+  LESSON: check the licence of every file BEFORE the first push.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
