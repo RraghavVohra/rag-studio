@@ -737,6 +737,7 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   TO TEST: utils/generation.py tells the LLM "Keep the answer short and clear" -> short vs detailed instructions
     (user's idea: more elaborate answers). Write the pass rule BEFORE the test.
   FIRST STEP WHEN WE RESUME: user picks ONE Bain question and writes its ideal answer (2-4 sentences + page).
+  SEE ALSO: "STUDY - Chatbot and RAG evaluation" (the four checks + mistakes to avoid).
 
 ## STUDY - query enhancement: change the QUESTION before searching  (practice only, app unchanged)
   EXPANSION: question + extra words. For short, vague questions. Danger: wrong words (query drift).
@@ -1304,6 +1305,35 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
     No cost or token tracking.   No backup model.
   DECISION: no gateway. We use one LLM company, so it adds a package and a risk but solves no problem we have.
   IDEAS for later (small, no new package): a shorter wait limit, print the tokens of each answer.
+
+## STUDY - Chatbot and RAG evaluation  (course: 1 PDF, 1 notebook, 5 topics, app unchanged)
+  PICTURE: an exam. Questions + model answers (dataset), a student (the app), a teacher with marking rules (the judge).
+  TOPIC 1 - test data: each example = inputs {question} + outputs {ideal answer}. Always the same shape (schema).
+  TOPIC 2 - metrics, LLM AS A JUDGE: a second LLM compares the answer with the ideal answer: CORRECT or INCORRECT.
+    Simple rules are possible too: "shorter than 2x the ideal answer".
+  TOPIC 3 - same questions, other LLM (gpt-4o-mini, then gpt-4-turbo), compare the marks.
+    The notebook shows only links, no marks, so we can't see which one won. 5 questions are too few anyway.
+  TOPIC 4 - RAG + test data: 3 blog posts, 250-token chunks, 3 questions with ideal answers.
+  TOPIC 5 - four RAG checks:
+    CORRECTNESS          answer  vs ideal answer   needs an ideal answer
+    RELEVANCE            answer  vs question       does it answer what was asked?   (= Check 2, Adaptive RAG)
+    GROUNDEDNESS         answer  vs chunks         does everything come from them?  (= Check 1, Adaptive RAG)
+    RETRIEVAL RELEVANCE  chunks  vs question       did the search find the right text?
+    GOOD IDEA: the judge must write its REASON first, then the mark.
+  COURSE RESULT: 3 questions. Two passed all four checks. ReAct question: correct YES, relevant YES, grounded NO, retrieval NO.
+    Two possible reasons: the LLM answered from its own knowledge, or the judge was wrong (its first chunk starts with
+    "Self-reflection is a vital aspe...", which fits the question). Nobody looked. So: always check the judge by hand.
+  MISTAKES IN THE NOTEBOOK
+    The judge's word must be exactly "CORRECT". TESTED: "Correct", "CORRECT." and "Grade: CORRECT" all count as WRONG.
+    Length rule: TESTED with the ideal answer for "What is LangChain?" (limit 82 letters): "No idea." passes, a good 112-letter answer fails.
+    Groundedness: the field text asks if the answer "hallucinates", the prompt says True = NOT hallucinated. Confusing for the judge.
+    k=6 is ignored: the output shows 4 chunks (it must be search_kwargs={"k": 6}).
+    The ReAct ideal answer doesn't explain self-reflection, which is what the question asks. A bad ideal answer = bad marks.
+  PRIVACY: LangSmith gets questions, chunks and answers online -> never with Atomic Habits or private PDFs. It also hit its free limit (100 a month).
+  OUR APP TODAY
+    Retrieval: measured (goals 3-7), and stricter: we know the right page, so no judge is needed.
+    Answers (correct, relevant, grounded): NOT measured yet = goal 6.
+  DECISION: no LangSmith. Goal 6 = our own small test with the same checks + "complete", marks checked by hand first.
 
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
