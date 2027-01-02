@@ -1155,6 +1155,35 @@ STEP 5 - chunks may continue onto the next page (TESTED, NOT KEPT - failed the r
   DECISION: app unchanged. No router (one job: the PDF) and no web search (see CRAG).
     Checks 1 and 2 are what goal 6 should measure: is the answer true to the chunks, does it answer the question.
 
+## STUDY - RAG with persistent memory  (course: 1 notebook, 2 lessons, app unchanged)
+  LESSON 1 - RAG that remembers the conversation (ragmemory.ipynb, part 1)
+    PROBLEM: "What is task decomposition?", then "What are common ways of doing IT?" -> without memory the search only gets "it".
+    PICTURE: doctor's file = all messages so far.  file number = thread_id.  who keeps the files = checkpointer.
+    PATH: LLM (search or answer directly?) -> search only if asked -> LLM writes the answer from the chunks.
+    COURSE OUTPUT: "Hello" -> no search, 1 LLM run.
+      "What is Task Decomposition?" -> NO SEARCH, 1 run. The blog has a section on it, but the LLM used its own knowledge.
+      "Can you look up some common ways of doing it?" -> memory works: it searched for "common task decomposition methods...", 2 runs.
+    DANGER: the LLM decides if it searches, so an answer can sound great and not be from the document.
+    NEW thread_id = new, empty file -> it doesn't know what "it" means.
+    RESTART with MemorySaver = all files gone, even with the same thread_id, because it is only in RAM.
+      So the notebook is called "persistent" but is not. Persistent = a checkpointer with a database (SQLite, Postgres).
+  LESSON 2 - hidden mistakes + memory in our app (ragmemory.ipynb, part 2)
+    CHUNKS SENT TWICE: the tool returns the chunks as text AND as a document list, and both go to the LLM
+      (missing: response_format="content_and_artifact"). Counted for "Can you look up some common ways of doing it?":
+      6 searches, 12 chunks, only 3 different, 24 chunk texts sent. You pay for every copy.
+      Our app removes repeats (take_turns in utils/decomposition.py).
+    SOURCES MIXED: the ready-made agent's answer has Chain of Thought, Tree of Thoughts (blog), but also
+      Hierarchical Task Analysis, GOMS (not in the chunks we can see). Nothing shows which is which. Our app shows pages.
+    Part 2 asks only one question, so it never shows the memory working.
+  MEMORY IN OUR APP (idea): don't let the LLM decide if it searches. REWRITE the follow-up first, then the normal pipeline:
+      "What does the report say about AI in sales?" -> "What are the risks of it?" -> "What are the risks of AI in sales?"
+      always search -> best 3 chunks -> answer with pages. Cost: 1 extra LLM run, only for follow-ups.
+    STRANGER TEST: would a stranger understand the question on its own?
+      "Which book did he write?" -> no -> rewrite.  "How many pages does the report have?" -> yes -> leave it alone.
+    RISK (found by the user): old messages get linked to a new, unrelated question. A test needs both: follow-ups AND new topics.
+  DECISION: app unchanged for now. Good candidate for the next goal: it fixes a problem users see today, and it can be
+    tested like goal 7 (is the right page found?), without waiting for goal 6.
+
 STEP 4 - "sentences" too long for the model (done; = old optional fix 4)
   PROBLEM: chart text has no full stops -> the splitter returns ONE giant "sentence" (p.53 = 343 tokens).
   FIX: _split_long_sentence in utils/chunking.py: a sentence that doesn't fit the model is cut into word pieces,
